@@ -15,12 +15,34 @@ function kind(p, last) {
   return p >= 0x590 && p < 0x600 || p >= 0xfb1d && p < 0xfb50 || p >= 0x10800 && p < 0x11000 || p >= 0x1e800 && p < 0x1f000 ? 1 : 0;
 }
 /** Pieces of a text, each with at most CHANGES changes; together they are the text. Cut after a new line if there is one (then nothing is seen of it), else after a space, else where it changes. */
-export function pieces(s) {
+export function pieces(s, most = CHANGES) {
   const out = []; let from = 0, last = 0, n = 0, line = 0, space = 0;
   for (let i = 0; i < s.length; i++) {
     const p = s.codePointAt(i), k = (p === 0x200c || p === 0x200d) && (s.charCodeAt(i - 1) < 0x250 || s.charCodeAt(i + 1) < 0x250) ? -2 : kind(p, last);          // a joiner between two letters is Persian, or a family of faces; beside a point it is neither
     const odd = k === -1 && last && p !== 32 && p !== 10 && p !== 0x200c && p !== 0x200d && s.charCodeAt(i + 1) > 32;          // a sign between letters from the right costs too, when no space comes after it; there are a few in every text: half
-    if (k === -2 || k >= 0 && k !== last || odd) { n += odd ? 0.5 : 1; if (n > CHANGES) { const to = line > from ? line : space > from ? space : i; out.push(s.slice(from, to)); from = to; i = to - 1; n = last = line = space = 0; continue; } if (k >= 0) last = k; }
+    if (k === -2 || k >= 0 && k !== last || odd) { n += odd ? 0.5 : 1; if (n > most) { const to = line > from ? line : space > from ? space : i; out.push(s.slice(from, to)); from = to; i = to - 1; n = last = line = space = 0; continue; } if (k >= 0) last = k; }
     if (p > 0xffff) i++; if (p === 10) line = i + 1; else if (p === 32) space = i + 1;
   } out.push(s.slice(from)); return out;
 }
+// Signs in a text: **bold**, *italic*, `code`, and code between two lines of ```. Only how it is shown; what is sent keeps its signs, and an app that does not know them shows them. What is not surely meant stays as it was written (2*3*4, *.txt, "*foo*").
+const FENCE = /^```([A-Za-z0-9_+#.-]{0,20})[ \t]*$/, LANG = /^(|bash|c|conf|console|cpp|cs|css|csv|c\+\+|diff|dockerfile|go|html|ini|java|js|json|jsx|kotlin|log|md|markdown|mjs|php|plaintext|powershell|py|python|rb|ruby|rust|sh|shell|sql|swift|text|toml|ts|tsx|txt|xml|yaml|yml|zsh|javascript|typescript)$/i, KEPT = /https?:\/\/[\x21-\x7e]+|(?<![\p{L}\p{N}`\\])`(?![\s`])([^`\n]*[^`\s])`(?![`\p{L}\p{N}])/gu, MOST = 300, FEW = 40;
+/** The code blocks of a text and what stands between them: [{ code, s }]. cut: more follows, so a block that is not closed goes on. A block is never empty. A word after the three signs is left out when it names a language; any other is the block's first line, for what is written must be read. */
+export function blocks(s, cut = false) {
+  if (!s.includes('```')) return [{ code: false, s }]; const out = [], l = s.split('\n'); let from = 0, open = -1, n = 0; const text = (to) => { if (to > from) out.push({ code: false, s: l.slice(from, to).join('\n') }); };
+  const code = (to) => { const w = FENCE.exec(l[open])[1], b = l.slice(open + 1, to).join('\n'); if (!b.trim()) return false; text(open); out.push({ code: true, s: LANG.test(w) ? b : w + '\n' + b }); from = to + 1; n++; return true; };
+  for (let i = 0; i < l.length && n < MOST; i++) if (open < 0 ? FENCE.test(l[i]) : /^```[ \t]*$/.test(l[i])) open = open < 0 || !code(i) ? i : -1;
+  if (!(cut && open >= 0 && n < MOST && code(l.length))) text(l.length); return out;
+}
+/** A text without code blocks -> strings, and { k: 'strong', 'em' or 'code', s: the same again }. An opening sign stands first in a word and a closing one last, both in one line, and between them there is no other of its kind. Inside an address or code there are no signs. */
+export function signs(s) {
+  const runs = [], web = [], code = []; if (/[*`]/.test(s)) { for (const m of s.matchAll(KEPT)) { let e = m[0].length; if (m[1]) { if (code.length < MOST) { code.push([m.index, m.index + e]); web.push(code.at(-1)); } continue; } while (e && '*.,;:!?\'")]}'.includes(m[0][e - 1])) e--; web.push([m.index, m.index + e]); } let w = 0; for (const m of s.matchAll(/\*+/g)) { while (w < web.length && web[w][1] <= m.index) w++; if (!(w < web.length && web[w][0] <= m.index)) runs.push([m.index, m[0].length]); } }
+  const quoted = (i, n) => /["'`]/.test(s[i - 1]) && s[i - 1] === s[i + n], opens = ([i, n]) => !(/["']/.test(s[i - 1]) && (n === 1 || s[i + n] === '/')) && !quoted(i, n) && /^$|[\s([{"'\u201c\u201d\u2018\u2019\u201e\u00ab\u00bb\u2013\u2014]/.test(s.slice(Math.max(0, i - 1), i)) && (n === 2 ? /^(?!\/\*)[^\s]/ : /^[^\s./\\,;:!?)\]}=+|&]/).test(s.slice(i + n, i + n + 2)), shuts = ([i, n]) => !quoted(i, n) && !/\s/.test(s[i - 1] ?? ' ') && /^$|[\s.,;:!?)\]}"'\/\u201c\u201d\u2018\u2019\u00ab\u00bb\u2026\u2013\u2014-]/.test(s.slice(i + n, i + n + 1));
+  let left = MOST; const next = {}; for (let r = runs.length - 1, a = { 1: -1, 2: -1 }; r >= 0; r--) { next[r] = a[runs[r][1]] ?? -1; if (runs[r][1] < 3) a[runs[r][1]] = r; }
+  let k = 0; const plain = (out, from, to) => { for (; k < code.length && code[k][0] < to; k++) { const [a, z] = code[k]; if (a > from) out.push(s.slice(from, a)); out.push({ k: 'code', s: [s.slice(a + 1, z - 1)] }); from = z; } if (to > from) out.push(s.slice(from, to)); };
+  const part = (from, to, r, end, not) => { const out = []; let at = from; for (; r < end; r++) { const [i, n] = runs[r], z = n < 3 && n !== not ? next[r] : -1; if (!left || z < 0 || z >= end || !opens(runs[r]) || !shuts(runs[z]) || s.slice(i, runs[z][0]).includes('\n') || n === 1 && !/[^\s!-/:-@[-`{-~]/.test(s.slice(i, runs[z][0]))) continue; left--; plain(out, at, i); out.push({ k: n === 2 ? 'strong' : 'em', s: part(i + n, runs[z][0], r + 1, z, n) }); at = runs[z][0] + n; r = z; } plain(out, at, to); return out; };
+  return part(0, s.length, 0, runs.length, 0);
+}
+/** Has a text so few changes of direction that its signs can be shown? A browser needs seconds for sixty short texts that change often as soon as a part of them is bold (WebKit). Code blocks do not count: they have no signs. */
+export const calm = (l) => pieces(l.filter((x) => !x.code).map((x) => x.s).join('\n'), FEW).length === 1;
+/** The words alone, for one line in a list. */
+export const bare = (s) => { const w = (l) => l.map((x) => (typeof x === 'string' ? x : w(x.s))).join(''); return blocks(s, true).map((x) => (x.code ? x.s : w(signs(x.s)))).join('\n'); };

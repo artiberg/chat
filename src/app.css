@@ -93,12 +93,13 @@ details[open]>summary{margin-bottom:.4rem}
 .msgs{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:1rem max(1rem,calc(50% - 26rem));display:flex;flex-direction:column;gap:.7rem}
 .m,.item{position:relative}
 .m{max-width:min(82%,34rem);background:var(--them);box-shadow:var(--up);border-radius:18px 18px 18px 6px;padding:.55rem .9rem;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
-.m:has(>.piece){content-visibility:auto;contain-intrinsic-size:34rem auto 900px} /* what is not on the screen is not laid out: such a text can cost a third of a second */
+.m.heavy{content-visibility:auto;contain-intrinsic-size:34rem auto 900px} /* what is not on the screen is not laid out: such a text can cost a third of a second */
 .m.run{margin-top:-.5rem;border-top-left-radius:6px}
 .m.me{align-self:flex-end;background:var(--me);color:var(--meink);border-radius:18px 18px 6px 18px}
 .m.me.run{border-top-left-radius:18px;border-top-right-radius:6px}
 .m.me .small,.m.me .hot{color:var(--memute)}
 .m .small{display:block}
+.m strong{font-weight:600}.m .fix,.m code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.875em}.m code{background:var(--field);border-radius:4px;padding:.1em .25em;-webkit-box-decoration-break:clone;box-decoration-break:clone}.m .fix{line-height:1.45;background:var(--field);border-radius:10px;padding:.5rem .7rem;margin:.35rem 0;clear:both;tab-size:4}.m.me .fix,.m.me code{background:var(--tile)}
 .m .foot{float:right;font-size:.6875rem;margin:.5rem 0 0 .8rem}
 .m .file{display:flex;align-items:center;gap:.7rem;max-width:100%;text-align:left;padding:.5rem .9rem .5rem .6rem;background:var(--field);border-color:transparent;color:inherit;border-radius:12px;overflow-wrap:break-word}
 .m .file>span{min-width:0}

@@ -1,5 +1,5 @@
 // The page of chat.html: draws what the client core knows, and passes on what the person does. All text from others goes in as text, never as HTML.
-import { beginning, pieces } from './texts.mjs';
+import { beginning, pieces, blocks, signs, calm, bare } from './texts.mjs';
 import { Client } from './client.mjs'; import { ask, limits } from './wire.mjs'; import { edge } from './edge.mjs';
 import * as M from './proto.mjs';
 import { cleanName, cleanQuote, iso, nameKey, likeAddress } from './names.mjs';
@@ -66,7 +66,7 @@ const narrow = matchMedia('(max-width:44rem)'), touch = matchMedia('(hover:none)
 /** Fits the page into what the keyboard leaves. An iPhone lays its keyboard over the page and says so only here; who has zoomed in is left alone. */
 let low = true, rolled = 0; const vv = window.visualViewport, roll = (m, y) => { m.scrollTop = y; rolled = m.scrollTop; }, bottom = () => { const m = $('#msgs'); if (m) roll(m, m.scrollHeight); };
 /** What was not laid out gets its true height when it comes into sight: then the end is somewhere else. */
-let settling = 0; const settle = (n = 8) => { cancelAnimationFrame(settling); settling = 0; if (!low || !$('.m>.piece')) return; bottom(); if (n) settling = requestAnimationFrame(() => settle(n - 1)); };          // meanwhile it is not the user who scrolls
+let settling = 0; const settle = (n = 8) => { cancelAnimationFrame(settling); settling = 0; if (!low || !$('.m.heavy')) return; bottom(); if (n) settling = requestAnimationFrame(() => settle(n - 1)); };          // meanwhile it is not the user who scrolls
 /** At the end, or not? Only a scroll upwards leaves the end: when a picture makes the list longer, the event of our own last scroll still comes. */
 const seen = (e) => { const m = e.currentTarget; if (settling || !document.contains(m)) return; if (m.scrollHeight - m.scrollTop - m.clientHeight < 80) low = true; else if (m.scrollTop < rolled - 2) low = false; rolled = m.scrollTop; };
 function fit() {
@@ -273,7 +273,7 @@ function face(y) { const id = y.group ? y.cid : y.others[0] || y.cid, e = el('i'
 const whose = (y, m) => (!said(m) ? '' : m.from === c.outer.iid ? 'You: ' : y.group ? cleanName(person(m.from)).split(' ')[0] + ': ' : '');
 /** Who has come in: by this device's own comparison of the lists, not by the creator's word. */
 const cameIn = (m) => { const l = JSON.parse(m.body).map((i) => iso(person(i))); return `${l.join(', ')} ${l.length > 1 ? 'have' : 'has'} come in.`; };
-function line(m) { if (m.kind === 'text') return cleanQuote(m.body, 80); if (m.kind === 'file') { try { return 'File: ' + cleanQuote(JSON.parse(m.body).name, 60); } catch { return 'File'; } } return m.kind === 'leave' ? 'Has left' : m.kind === 'in' ? cameIn(m) : 'The members changed'; }
+function line(m) { if (m.kind === 'text') return cleanQuote(bare(cleanText(m.body.slice(0, 400))), 80); if (m.kind === 'file') { try { return 'File: ' + cleanQuote(JSON.parse(m.body).name, 60); } catch { return 'File'; } } return m.kind === 'leave' ? 'Has left' : m.kind === 'in' ? cameIn(m) : 'The members changed'; }
 /** The field is as high as what is written, up to the style's max-height. */
 function grow(t) { t.style.height = ''; if (t.scrollHeight > t.clientHeight) t.style.height = t.scrollHeight + 2 + 'px'; t.style.overflowY = t.scrollHeight > t.clientHeight + 2 ? 'auto' : 'hidden'; if (low) bottom(); }
 function keep() { const t = $('#text'); if (t && at && c?.me) c.draft(at, t.value); }
@@ -307,9 +307,9 @@ const known = (i) => c.contacts().find((k) => k.iid !== i && k.name === c.cardOf
 const said = (m) => m.kind === 'text' || m.kind === 'file', clock = (t) => new Date(t).toLocaleTimeString([], HM);
 const dayName = (t) => { const d = new Date(t), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1), o = d.toDateString(); return o === n.toDateString() ? 'Today' : o === y.toDateString() ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }) }); };
 /** An address in a text can be pressed only when it is written just as the browser reads it: what one sees is where one comes. */
-function linked(s, cut = false) {          // cut: more follows; an address that reaches the end may be half of one, and is no link
+function linked(s, cut = false, next = '') {          // cut: more follows; an address that reaches the end may be half of one, and is no link. So it is when a sign ends it and it seems to go on (next)
   const out = []; let at = 0, tried = 0; for (const m of s.matchAll(/https?:\/\/[\x21-\x7e]+/g)) {
-    if (tried++ >= 50) break; if (cut && m.index + m[0].length === s.length) continue;
+    if (tried++ >= 50) break; if (m.index + m[0].length === s.length && (cut || !/^[.,:;!?)"'\]}]*(\s|$)/.test(next))) continue;
     let k = m[0].length, open = 0, u; for (const y of m[0]) open += y === '(' ? 1 : y === ')' ? -1 : 0;          // counted once: twenty thousand brackets must not stop the page
     for (; k; k--) { const y = m[0][k - 1]; if (y === ')' && open < 0) open++; else if (!`.,;:!?'"`.includes(y)) break; } const a = m[0].slice(0, k); try { u = new URL(a); } catch { continue; }
     if (u.username || u.password || /[^\x21-\x7e]/.test(s[m.index + m[0].length] || ' ') && !/\s/.test(s[m.index + m[0].length] || ' ') || !(u.href === a || u.href === a + '/')) continue;
@@ -318,17 +318,20 @@ function linked(s, cut = false) {          // cut: more follows; an address that
 }
 /** run: goes on where the one before ended, by the same person; last: my newest one. Where my message is, is said of that one, and of any that is not at both servers yet. */
 function bubble(x, m, run, last) {
-  const me = m.from === c.outer.iid; if (m.kind === 'leave') return el('p', { class: 'note' }, `${nm(person(m.from))} has left.`);
+  const me = m.from === c.outer.iid; if (x.group && !me && m.kind === 'text' && /[*`\u{1d400}-\u{1d7ff}]/u.test(m.body)) run = false;          // another one's name in bold (there are letters that are bold by themselves, too) would look like theirs: in a group a text with any of these signs has its sender above it
+  if (m.kind === 'leave') return el('p', { class: 'note' }, `${nm(person(m.from))} has left.`);
   if (m.kind === 'in') return el('p', { class: 'note' }, cameIn(m));
   if (m.kind === 'next') { if (m.from !== x.creator) return null; let o = [], to; try { ({ out: o, g: to } = JSON.parse(m.body)); } catch { /* nothing */ } o ||= []; if (!o.length && x.msgs.some((y) => y.kind === 'in' && y.g.split('/')[1] === String(to))) return null; return el('p', { class: 'note' }, o.length ? `${o.map((i) => nm(person(i))).join(', ')} ${o.length > 1 ? 'are' : 'is'} no longer in the group.` : 'The members changed.'); }
   const n = c.sent(x.cid, m), foot = el('span', { class: 'small foot' }, clock(m.shown), me && m.unsent ? el('span', { class: 'hot unsent' }, m.unsent === 'out' ? ' · not sent: you had been taken out of the group' : ' · not sent: it had waited for ten days') : me && (last || n < 2) ? [' · waiting', ' · on 1 server', ' · sent'][n] : '', m.late ? ' · the sender\'s clock is wrong' : '', m.old ? ' · came after they were taken out' : '');
   const as = m.kind === 'text' ? JSON.stringify([me, !!run, x.group && !me && !run, person(m.from), whole.has(m.mid), !!m.unsent && !x.out, foot.textContent]) : null;
-  return el('div', { class: 'm' + (me ? ' me' : '') + (run ? ' run' : ''), 'data-mid': m.mid, 'data-as': as, tabindex: whole.has(m.mid) ? '-1' : null }, x.group && !me && !run ? el('b', { class: 'small' }, person(m.from)) : el('span', { class: 'heard' }, (me ? 'You' : person(m.from)) + ': '), m.kind === 'file' ? fileView(x, m) : words(m), m.unsent && m.kind === 'text' && !x.out ? el('button', { class: 'q resend', onclick: () => { try { c.resend(x.cid, m.mid); draw(); } catch (e) { const o = $('#notsent'); if (o) o.textContent = e.message; } } }, 'Send it now') : null, foot);
+  const b = el('div', { class: 'm' + (me ? ' me' : '') + (run ? ' run' : ''), 'data-mid': m.mid, 'data-as': as, tabindex: whole.has(m.mid) ? '-1' : null }, x.group && !me && !run ? el('b', { class: 'small' }, person(m.from)) : el('span', { class: 'heard' }, (me ? 'You' : person(m.from)) + ': '), m.kind === 'file' ? fileView(x, m) : words(m), m.unsent && m.kind === 'text' && !x.out ? el('button', { class: 'q resend', onclick: () => { try { c.resend(x.cid, m.mid); draw(); } catch (e) { const o = $('#notsent'); if (o) o.textContent = e.message; } } }, 'Send it now') : null, foot);
+  if (m.kind === 'text' && pieces(seenOf(m) ?? cleanText(m.body)).length > 1) b.classList.add('heavy'); return b;          // slow to lay out: app.css leaves it until it is on the screen
 }
-const whole = new Set();
+const whole = new Set(), seenOf = (m) => (whole.has(m.mid) ? null : beginning(cleanText(m.body))), plain = (l) => l.map((y) => (typeof y === 'string' ? y : plain(y.s))).join(''), styled = (l, cut, next = '') => l.flatMap((y, i) => { const last = i === l.length - 1, n = last ? next : plain(l.slice(i + 1, i + 9)).slice(0, 40) + next; return typeof y === 'string' ? linked(y, cut && last, n) : [el(y.k, {}, styled(y.s, cut && last, n))]; });          // next: what stands behind it
 /** The text of a message: cut while it is long, in pieces when it changes often (texts.mjs says why). An address that reaches the end of a piece is no link: it may go on. */
 function words(m) {
-  const s = cleanText(m.body), t = whole.has(m.mid) ? null : beginning(s), l = pieces(t ?? s), kids = l.length < 2 ? linked(l[0], t !== null) : l.map((y, i) => el('div', { class: 'piece' }, linked(y, t !== null || i < l.length - 1)));
+  const s = cleanText(m.body), t = seenOf(m), all = blocks(t ?? s, t !== null), few = calm(all), kids = all.flatMap((b, j) => {
+    const l = pieces(b.s), one = (y, i) => { const cut = t !== null && j === all.length - 1 || i < l.length - 1; return b.code || !few ? linked(y, cut) : styled(signs(y), cut, cut ? 'x' : ''); }, k = l.length < 2 ? one(l[0], 0) : l.map((y, i) => el('div', { class: 'piece' }, one(y, i))); return b.code ? [el('div', { class: 'fix' }, k)] : k; });
   return t === null ? kids : [...kids, ' … ', el('button', { class: 'q rest', type: 'button', onclick: () => { whole.add(m.mid); low = false; drawn = ''; draw(); $(`.m[data-mid="${CSS.escape(m.mid)}"]`)?.focus({ preventScroll: true }); } }, 'Show all')];
 }
 /** The list stays, and in it every bubble of text that says the same as before (data-as): what is made anew the browser lays out anew. What one has marked stays marked, too. */
