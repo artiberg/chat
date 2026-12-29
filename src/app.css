@@ -50,6 +50,7 @@ details[open]>summary{margin-bottom:.4rem}
 .mid{justify-content:center;margin-top:1.2rem}
 .yn,.end{justify-content:flex-end}
 .end{margin-top:1.4rem}
+.alt{display:flex;flex-direction:column;align-items:flex-start;margin-top:.8rem}
 
 /* list and conversation */
 .two{display:grid;grid-template-columns:24rem minmax(0,1fr);height:100%}
@@ -119,6 +120,7 @@ details[open]>summary{margin-bottom:.4rem}
 .write button{border-radius:22px;flex:none}
 #attach{border-color:transparent;color:var(--mute)}
 .empty{margin:auto;text-align:center;color:var(--mute);padding:2rem;max-width:26rem}
+.ask .block{margin-top:.6rem}
 .ask h2{font-size:1.375rem;color:var(--ink)}
 .ask .face{width:4.5rem;height:4.5rem;font-size:1.8rem;margin:0 auto 1rem}
 .talk>.empty .ring{margin:0 auto 1rem}
@@ -131,7 +133,7 @@ dialog::backdrop{background:rgba(10,16,30,.55)}
 dialog>h2{font-size:1.375rem;letter-spacing:-.02em;margin-bottom:.4rem}
 dialog h2:not(:first-child){font-size:1rem;margin-top:1.6rem}
 .digits{font:600 2.25rem/1.2 Lexend,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.1em;text-align:center;margin:1rem 0}
-#mailcode{font-size:1.6rem;font-weight:600;letter-spacing:.25em;text-align:center}
+#mailcode{font-size:1.6rem;font-weight:600;letter-spacing:.25em}
 .code{font-family:ui-monospace,Menlo,monospace;font-size:.8125rem;overflow-wrap:anywhere;background:var(--on);border-radius:12px;padding:.7rem .9rem}
 .dev{display:flex;justify-content:space-between;gap:.6rem;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--line);min-height:3.4rem}
 .dev .small{display:block}
@@ -178,6 +180,7 @@ dialog{margin:calc(var(--y,0px) + max(.75rem,env(safe-area-inset-top))) auto aut
 .start{max-width:27rem;margin:0 auto;padding:max(7dvh,2rem) 1.5rem 2rem}
 .start>p{font-size:1.0625rem}
 .start .row{display:grid;gap:.7rem;margin-top:1.4rem}
+.start .row.yn{display:flex;gap:.6rem}
 .start .row button{min-height:3.25rem}
 .start .small{font-size:.875rem}
 .start .hot{font-size:1rem}
@@ -205,7 +208,8 @@ dialog{margin:calc(var(--y,0px) + max(.75rem,env(safe-area-inset-top))) auto aut
 .self b{font-weight:600;font-size:1.125rem}
 .self .face{width:3.4rem;height:3.4rem;font-size:1.35rem}
 p.need{margin:1rem 0;font-size:.9375rem}
-#wrongmail{margin-top:.8rem;padding-left:0}
+#wrongmail,#maillater{padding-left:0}
+.one{white-space:nowrap}
 
 /* the information page */
 .read{max-width:36rem}
@@ -225,6 +229,7 @@ p.need{margin:1rem 0;font-size:.9375rem}
 .need.less{display:flex;align-items:center;gap:.6rem;padding:.3rem .4rem .3rem 1.1rem;font-size:.9375rem}
 
 /* a step of its own on the whole screen */
+dialog.sure{width:min(25rem,calc(100vw - 2.5rem));margin:auto;overflow-wrap:anywhere}
 dialog.whole{background:var(--bg);width:100vw;max-width:none;height:var(--h,100dvh);max-height:none;margin:0;border-radius:0;padding:max(7dvh,2rem) max(1.5rem,calc(50vw - 12rem)) 2rem;box-shadow:none}
 dialog.whole::backdrop{background:var(--bg)}
 dialog.whole>h2{font-size:1.75rem;letter-spacing:-.025em}

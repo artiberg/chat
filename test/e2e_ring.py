@@ -75,7 +75,7 @@ try:
         # ---- blocked while the page is open: nothing is left
         bob.click('#me'); bob.wait_for_selector('#bellset'); bob.inner_text('#bellset') == 'Turn off' or bob.click('#bellset'); until(lambda: bob.inner_text('#bellset') == 'Turn off'); ok(bob.evaluate("caches.open('page').then((c) => c.match('/push-info')).then((r) => !!r)") and bob.evaluate('!!localStorage.sub'), 'on again'); bob.click('dialog >> text=Close')
         for x in srv.values(): os.kill(x.pid, signal.SIGSTOP)          # silent, not dead: whatever waits for them waits for ever
-        bob.wait_for_timeout(500); bob.reload(wait_until='commit'); bob.wait_for_selector('#never'); bob.click('#never summary'); bob.click('#over'); bob.click('#over'); bob.wait_for_selector('#new'); ok(until(lambda: bob.evaluate("caches.open('page').then((c) => c.match('/push-info')).then((r) => !r)")) and bob.evaluate('!localStorage.sub'), 'who starts over leaves nothing of the notifications behind')
+        bob.wait_for_timeout(500); bob.reload(wait_until='commit'); bob.wait_for_selector('#never'); bob.click('#never summary'); bob.click('#over'); bob.click('#sureyes'); bob.wait_for_selector('#new'); ok(until(lambda: bob.evaluate("caches.open('page').then((c) => c.match('/push-info')).then((r) => !r)")) and bob.evaluate('!localStorage.sub'), 'who starts over leaves nothing of the notifications behind')
         ok(not errs, 'no errors in the pages', errs); b.close()
     print(n - bad, 'of', n, 'ok,', eng)
 finally:

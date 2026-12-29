@@ -24,7 +24,7 @@ try:
         for q in (bob, eve, dan): q.click('.item'); q.click('#yes'); q.wait_for_selector('#text'); q.click('.item:has-text("Julafton")'); q.wait_for_selector('#msgs >> text=Hej')          # a yes to Anna, who asked first; then her group is shown
         def out(name, q):          # Bob is away; that one is taken out; whatever lies in the inboxes is lost
             bob.fill('#text', 'before ' + name); bob.press('#text', 'Enter'); q.wait_for_selector(f'#msgs >> text=before {name}'); bob.wait_for_timeout(1500); bob.goto('about:blank')
-            anna.click('#talk .who button'); anna.wait_for_selector('dialog[open]'); row = anna.locator(f'dialog .dev:has-text("{name}") button'); row.last.click(); anna.wait_for_selector(f'text=/^Take out .*{name}.*[?]/'); row.last.click(); anna.wait_for_timeout(2500)
+            anna.click('#talk .who button'); anna.wait_for_selector('dialog[open]'); row = anna.locator(f'dialog .dev:has-text("{name}") button'); row.last.click(); anna.wait_for_selector(f'text=/^Take out .*{name}.*[?]/'); anna.click('#sureyes'); anna.wait_for_timeout(2500)
             if anna.locator('dialog[open]').count(): anna.click('dialog >> text=Close')
             if pics: anna.screenshot(path=f'{pics}/tl-anna-{name}.png')
             for f in ('a', 'b'): d = sqlite3.connect(f'{tmp}/{f}.db', timeout=5); d.execute("DELETE FROM blobs WHERE addr LIKE 'inbox:%'"); d.commit(); d.close()
