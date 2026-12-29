@@ -1,0 +1,10 @@
+// A group's creator says who the members are. One who has a contact's address and another key must be told of. And: what counts as one network address. node test_twins.mjs
+import * as M from '../src/proto.mjs'; import { netOf, Server } from '../src/server.mjs'; import { World, until } from './world.mjs';
+const [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i); let n = 0, bad = 0; const ok = (c, t) => { n++; if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', t); };
+const w = new World(); [A, B].forEach((u) => w.add(u)); const mk = (name) => w.client().create({ name, display: name.split('@')[0], servers: [A, B], label: 'L' }), [a, bo, eve, false1, ci] = await Promise.all(['anna@ex.se', 'bo@ex.se', 'eve@ex.se', 'bo@ex.se', 'ci@ex.se'].map(mk)), id = (x) => x.outer.iid;
+a.addContact(M.readCard(bo.cardBytes)); a.addContact(M.readCard(eve.cardBytes)); for (const x of [a, false1, ci, bo]) eve.putCard(x.cardBytes);
+const cid = eve.newConv([id(a), id(false1), id(ci)], 'Group'), good = eve.newConv([id(a), id(bo), id(ci)], 'Good'), at = (c) => a.list().find((x) => x.cid === c); for (const c of [cid, good]) { await until(() => at(c), 'invited'); if (at(c).request) await a.accept(c, true); } await until(() => [cid, good].every((c) => at(c)?.members.length === 4), 'ready', 15000);
+ok(at(cid).twins.length === 1 && at(cid).twins[0] === id(false1), 'the false Bo is told of'); ok(at(good).twins.length === 0, 'the true Bo is not, nor Ci, who is no contact'); w.stop();
+ok(netOf('2001:db8:1:2:aaaa::1') === netOf('2001:db8:1:2:bbbb:1:2:3') && netOf('2001:db8:1:3::1') !== netOf('2001:db8:1:2::1') && netOf('::ffff:10.0.0.1') === '10.0.0.1', 'a /64 is one place, IPv4 as it is');
+{ const day = new Map(), s = { from: netOf, day, now: Date.now, dayNo: 0 }; let full = 0; for (let i = 0; i < 12; i++) try { Server.prototype.room.call(s, '2001:db8:1:2::' + i, 1e8); } catch (e) { full += e.code === 'full' ? 1 : 0; } ok(day.size === 1 && full >= 2, 'the bytes of a day are counted for the whole /64'); }
+console.log(`${n - bad} of ${n} ok`); process.exit(bad ? 1 : 0);

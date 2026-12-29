@@ -1,0 +1,21 @@
+#!/bin/bash
+# sudo artichat-remove home | cards | all: takes away the data of the home server or of the directory from this machine, or the whole program with all its data. It cannot be undone.
+# (A folder like /var/lib/artichat-home is only a link: the data lies in /var/lib/private. To delete the link leaves the messages where they are.)
+set -euo pipefail; export LC_ALL=C; E=/etc/artichat; die() { echo "!! $*" >&2; exit 1; }; [ "$(id -u)" = 0 ] || die 'run it with sudo'
+case ${1:-} in home) l=home; n=HOME_NAME;; cards) l=cards; n=CARDS_NAME;; all) l='home cards'; n=;; *) die 'sudo artichat-remove home | cards | all';; esac
+HOME_NAME= PAGE_NAME= CARDS_NAME=; [ ! -f $E/site.conf ] || . $E/site.conf
+[ -z "$n" ] || [ -z "${!n}" ] || die "this machine is still ${!n}. Take $n out of $E/site.conf first, and run: sudo artichat-setup"
+for r in $l; do d=/var/lib/private/artichat-$r; [ ! -d $d ] || echo "$d: $(du -sh $d | cut -f1), with its copies"; done
+[ "$1" != all ] || echo 'and the program, its settings, the mailbox password and its page. nginx, Node and certbot stay, and so do the firewall and the updates of the night: other things here may need them.'
+read -r -p "Gone for good. Write $1 to go on: " x || true; [ "${x:-}" = "$1" ] || die 'nothing is changed'
+for r in $l; do
+  systemctl disable -q --now "artichat@$r" "artichat-backup@$r.timer" 2>/dev/null || true; systemctl stop "artichat-backup@$r" 2>/dev/null || true
+  rm -rf "/var/lib/private/artichat-$r" "/var/lib/artichat-$r" "$E/$r.env" "$E/$r.moved" "$E/$r.putting" "$E/$r.lock"; [ "$r" != cards ] || rm -f $E/mail-password $E/msmtprc
+done
+if [ "$1" = all ]; then
+  systemctl disable -q --now artichat-night.timer 2>/dev/null || true; U=/etc/systemd/system; rm -rf $U/artichat@.service $U/artichat@*.service.d $U/artichat-backup@.service $U/artichat-backup@.timer $U/artichat-night.service $U/artichat-night.timer $U/nginx.service.d/restart.conf; systemctl daemon-reload; systemctl reset-failed 'artichat*' 2>/dev/null || true
+  rm -rf /var/www/artichat-moved; rm -f /etc/nginx/sites-enabled/artichat /etc/nginx/sites-available/artichat /etc/nginx/sites-available/artichat.{old,new,bad}; nginx -t -q 2>/dev/null && systemctl reload nginx 2>/dev/null || true
+  if [ -d /etc/letsencrypt/live/artichat ]; then certbot delete -n -q --cert-name artichat || true; fi; rm -f /etc/letsencrypt/renewal-hooks/deploy/artichat
+  id artichat-build >/dev/null 2>&1 && userdel artichat-build 2>/dev/null || true; rm -rf /var/lib/artichat-build /opt/artichat $E /usr/local/sbin/artichat-*
+fi
+left=$(ls -d /var/lib/private/artichat-* 2>/dev/null || true); [ "$1" != all ] || [ -z "$left" ] || die "this is still here: $left"; echo '== gone. (What a disk has once held can sometimes be read from the disk itself: give the machine back, or erase the whole disk, if that matters.)'

@@ -1,0 +1,37 @@
+// What the third code review found, each as a test.
+import * as X from './reviewers.mjs'; import { tester } from './world.mjs'; const T = tester(), { M, P, A, B, S, C3, D4, until, sleep, texts, mk, link, world, yes, pair, Server } = X, id = P.b64u;
+const cut = (c) => { const n = c.net; c.net = async () => { throw Object.assign(new Error('x'), { code: 'net' }); }; return () => { c.net = n; }; };
+await T.test('1: moved away and back while the phone was closed', async () => {
+  const w = world([A, B, C3, D4]), a = await mk(w, 'anna@ex.se'), ph = await link(w, a, 'Phone'); await until(() => [A, B].every((u) => a.devs?.[u]?.filter((d) => d.half).length === 2), 'halves at A, B', 15000); await a.setMine({ servers: [C3, D4] }); await until(() => ph.outer.d[C3]?.now && ph.outer.d[D4]?.now && ph.moved(), 'the phone has moved', 30000); await ph.movedYes(); await sleep(1500); await ph.save(); ph.stop();
+  w.hook = async (u) => { if (u === A || u === B) await sleep(40); }; await a.setMine({ servers: [A, B] }); await until(() => a.status.get(A) === 'up', 'back'); await sleep(4000); const p2 = w.client({ store: ph.store }); await p2.open(); T.ok(true, 'the phone opens'); await until(() => p2.outer.servers.join() === S.join(), 'and is back too', 20000); T.ok(true, 'and learns that all is back'); w.stop();
+});
+await T.test('3: stopped while a ticket was being taken away', async () => {
+  const w = world(), b = await mk(w, 'bob@ex.se'), a = await mk(w, 'anna@ex.se'); w.hook = async (u, op) => { if (op === 'ticketdone') await sleep(60_000); }; a.newConv([a.addContact(M.readCard(b.cardBytes), 'card')]); await until(() => b.S.done?.length === 2 && b.S.done.every((d) => d.busy), 'under way'); await b.save(); b.stop(); w.hook = null;
+  const c = w.client({ store: b.store }); await c.open(); await until(() => !c.S.done.length, 'done', 15000); T.ok(true, 'it is finished the next time'); w.stop();
+});
+await T.test('6, 7: taken out in a branch that lost; a title', async () => {
+  const w = world(), a = await mk(w, 'anna@ex.se'), o = {}, ids = {}; for (const n of ['bob', 'cia', 'dan']) { o[n] = await mk(w, n + '@ex.se'); ids[n] = a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup'); } const cid = a.newConv(Object.values(ids), 'Old'); for (const n of ['bob', 'cia', 'dan']) await yes(o[n], cid); const ph = await link(w, a, 'Phone'); await until(() => ph.list()[0]?.ready && ph.contacts().length === 3, 'phone');
+  const back = cut(ph), now = (c) => c.list()[0].members; await a.setMembers(cid, now(a), 'New'); await until(() => o.bob.list()[0].title === 'New', 'Bob has it'); await ph.setMembers(cid, now(ph).filter((i) => i !== ids.bob)); await ph.setMembers(cid, now(ph).filter((i) => i !== ids.dan)); back();
+  await until(() => [a, ph].every((c) => now(c).length === 2 && c.list()[0].title === 'New'), 'both changes', 30000); T.ok(true, 'the title and the members are both kept'); await until(() => o.bob.list()[0].out && o.dan.list()[0].out, 'told', 15000); T.ok(true, 'both who were taken out are told'); w.stop();
+});
+await T.test('8: many entries, moved and back', async () => {
+  const w = world([A, B, C3, D4]), a = await mk(w, 'anna@ex.se'), ph = await link(w, a, 'Phone'); await sleep(800); await ph.save(); ph.stop(); for (let i = 0; i < 400; i++) a.setSelf('x/' + i, { v: 'x'.repeat(600) }); await a.setMine({ servers: [C3, D4] }); await until(() => a.status.get(D4) === 'up' && !a.todo(C3) && !a.todo(D4), 'moved', 30000); await a.setMine({ servers: [A, B] }); await until(() => a.status.get(A) === 'up' && !a.todo(A) && !a.todo(B), 'back', 30000); w.down.add(C3); w.down.add(D4);
+  const p2 = w.client({ store: ph.store }); await p2.open(); await until(() => p2.outer.servers.join() === S.join() && p2.status.get(A) === 'up', 'the phone', 20000); T.ok(true, 'the phone finds the way'); await a.linkStart(async () => true).then(async ({ digits, done }) => { const n = w.client(); await Promise.all([n.linkJoin({ name: 'anna@ex.se', digits, servers: S, label: 'Ny' }), done]); await until(() => n.S.self['x/399'] && n.outer.servers.join() === S.join() && n.status.get(A) === 'up', 'a new one', 20000); }); T.ok(true, 'and so does a new device'); w.stop();
+});
+await T.test('9: the phone makes room, the laptop fetches', async () => {
+  const w = world(), b = await mk(w, 'bob@ex.se'), ph = await link(w, b, 'Phone'), bc = M.readCard(b.cardBytes); for (let i = 0; i < 10; i++) { const mal = M.identity(P.randomBytes(32), `m${i}@ex.se`), mc = M.makeCard(mal, 1, 'm', S); for (let k = 0; k < 5; k++) await w.net(A, 'ticket', { iid: b.outer.iid, blob: id(M.makeTicket(mal, mc, { r: P.randomBytes(16), g: 1, G: P.randomBytes(32), title: '', servers: S }, bc)) }); }
+  await until(() => b.list().length === 50 && ph.list().length === 50, 'fifty', 20000); const a = await mk(w, 'anna@ex.se'), cid = a.newConv([a.addContact(bc, 'card')]); await sleep(1000); const net = ph.net; ph.net = (u, op, ...x) => (op === 'poll' ? new Promise(() => {}) : net(u, op, ...x)); for (const x of ph.list().slice(0, 3)) ph.accept(x.cid, false); await sleep(900); ph.stop(); await until(() => b.list().some((x) => x.cid === cid), 'Anna', 15000); T.ok(true, 'the one that waited comes on the laptop'); w.stop();
+});
+await T.test('10: read, though the sender is an hour ahead', async () => {
+  const w = world(), { a, b, cid } = await pair(w), ph = await link(w, a, 'Phone'); await until(() => ph.list()[0]?.ready, 'phone'); const back = cut(a); b.now = () => Date.now() + 3600_000; b.send(cid, 'text', '1'); b.send(cid, 'text', '2'); await until(() => ph.list()[0].unread === 2, 'two'); ph.markRead(cid); await sleep(300); back(); await until(() => texts(a, cid).length === 2, 'here', 20000); a.markRead(cid); T.ok(a.list()[0].unread === 0, 'read');
+  b.now = Date.now; b.S.convs[cid].maxT = 0; b.send(cid, 'text', '3'); b.send(cid, 'text', '4'); await until(() => a.list()[0].unread === 2 && ph.list()[0].unread === 2, 'the next two'); T.ok(true, 'the next ones are unread on both'); w.stop();
+});
+await T.test('12, 13: a long title; IPv6 in short form', async () => {
+  const w = world(), a = await mk(w, 'anna@ex.se'), b = await mk(w, 'bob@ex.se'), cid = a.newConv([a.addContact(M.readCard(b.cardBytes), 'card')], 'å'.repeat(300)); await yes(b, cid); T.ok([...b.list()[0].title].length === 80, 'a title of 300 is cut, and the group opens'); const s = new Server(':memory:', C3), f = (x) => s.from(x);
+  T.ok(f('2a01:4f8::1:2:3:4') === f('2a01:4f8::9:2:3:4') && f('2a01:4f8:0:1::1') !== f('2a01:4f8::1') && f('::1') === '0:0:0:0' && f('::ffff:10.0.0.7') === '10.0.0.7' && f('fe80::1%eth0') === f('fe80::2') && f('10.0.0.7') === '10.0.0.7', 'one home, one address'); w.stop();
+});
+await T.test('one of my two servers does not let me in (24 Dec, on the Internet)', async () => {
+  const w = world(); w.s.set(B, new Server(':memory:', B, { only: ['anna@ex.se'] })); const a = await mk(w, 'anna@ex.se').catch((e) => T.ok(false, e.message)), b = w.client(); await b.create({ name: 'bob@ex.se', servers: S, label: 'one' }); await until(() => b.alarms.some((x) => x.text.startsWith(B) && x.text.includes('does not let you in')), 'told'); T.ok(b.alarms.length === 1, 'he is told, in plain words'); b.alarms = []; await sleep(3000); T.ok(!b.alarms.length, 'once'); T.ok(!a.alarms.length, 'and who is let in is not');
+  w.s.get(B).only.push('bob@ex.se'); await until(() => b.status.get(B) === 'up', 'let in', 20000); T.ok(true, 'and when he is let in, all goes on by itself'); w.stop();
+});
+T.end();

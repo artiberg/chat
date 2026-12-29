@@ -1,0 +1,5 @@
+// What lies beside chat.html: the service worker, the icons and the manifest (on a phone's home screen: a name, an icon, and no browser bars around it). For serve.mjs, and for build.mjs --site.
+import { readFileSync } from 'node:fs'; import { NAME, SHORT } from './brand/name.mjs';
+const read = (p, ...o) => readFileSync(new URL(p, import.meta.url), ...o), icon = (n) => ['image/png', read(`./icons/${n}.png`)];
+export const FILES = { '/sw.js': ['text/javascript; charset=utf-8', read('./sw.js', 'utf8').replace('__NAME__', NAME).replace('__SHORT__', SHORT)], ...Object.fromEntries([96, 180, 192, 512].map((n) => [`/icon-${n}.png`, icon(n)])),
+  '/manifest.webmanifest': ['application/manifest+json', JSON.stringify({ name: NAME, short_name: SHORT, start_url: '/chat.html', scope: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#14213d', id: '/chat.html', icons: [192, 512].flatMap((n) => ['any', 'maskable'].map((purpose) => ({ src: `/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose }))) })] };

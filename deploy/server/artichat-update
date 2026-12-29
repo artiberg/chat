@@ -1,0 +1,5 @@
+#!/bin/bash
+# sudo artichat-update VERSION [COMMIT]: fetches a version (a tag) and makes it the one that runs. With the commit's number, it must be that one. If the new one does not answer, the one before is put back.
+set -euo pipefail; [ "$(id -u)" = 0 ] || { echo 'run it with sudo' >&2; exit 1; }; [ $# -ge 1 ] || { echo 'artichat-update VERSION [COMMIT]' >&2; exit 1; }
+. /etc/artichat/site.conf; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; git -c advice.detachedHead=false clone -q --depth 1 --branch "$1" "${SOURCE:-https://github.com/artiberg/chat}" "$W/chat"; c=$(git -C "$W/chat" rev-parse HEAD)
+[ $# -lt 2 ] || [[ $c == "$2"* && ${#2} -ge 12 ]] || { [ ${#2} -ge 12 ] || { echo "give at least 12 characters of the commit's number: nothing is changed" >&2; exit 1; }; echo "version $1 is commit $c, not $2: nothing is changed" >&2; exit 1; }; "$W/chat/deploy/setup.sh" --this

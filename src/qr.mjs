@@ -1,0 +1,25 @@
+// A QR code (ISO/IEC 18004) of a short text: byte mode, error correction M, versions 1 to 10 (213 bytes), all eight masks tried. qr(text) -> rows of 0 and 1, without the quiet edge.
+const EC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5], TOTAL = [0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346], ALIGN = [0, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+const EXP = [], LOG = []; for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x = x << 1 ^ (x > 127 ? 0x11d : 0); }
+const mul = (a, b) => (a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0);
+function rest(data, n) { let g = [1]; for (let i = 0; i < n; i++) { const h = [...g, 0]; g.forEach((v, j) => { h[j + 1] ^= mul(v, EXP[i]); }); g = h; } const r = Array(n).fill(0); for (const d of data) { const k = d ^ r.shift(); r.push(0); g.slice(1).forEach((v, j) => { r[j] ^= mul(v, k); }); } return r; }
+/** The remainder that protects the format (mask) and the version. */
+const bch = (v, poly, n) => { let r = v << n; const top = 31 - Math.clz32(poly); for (let i = 31 - Math.clz32(r || 1); i >= top; i = r ? 31 - Math.clz32(r) : 0) r ^= poly << (i - top); return v << n | r; };
+const MASKS = [(r, c) => (r + c) % 2, (r) => r % 2, (r, c) => c % 3, (r, c) => (r + c) % 3, (r, c) => ((r >> 1) + Math.floor(c / 3)) % 2, (r, c) => r * c % 2 + r * c % 3, (r, c) => (r * c % 2 + r * c % 3) % 2, (r, c) => ((r + c) % 2 + r * c % 3) % 2];
+export function qr(text) {
+  const b = [...new TextEncoder().encode(text)]; let v = 1; const room = () => TOTAL[v] - EC[v] * BLOCKS[v], head = () => (v > 9 ? 20 : 12); while (v < 11 && b.length * 8 + head() > room() * 8) v++; if (v > 10) throw new Error('too long for a QR code');
+  let s = '0100' + b.length.toString(2).padStart(head() - 4, '0') + b.map((x) => x.toString(2).padStart(8, '0')).join(''); s += '0'.repeat(Math.min(4, room() * 8 - s.length)); s += '0'.repeat((8 - s.length % 8) % 8); const d = s.match(/.{8}/g)?.map((x) => parseInt(x, 2)); for (let p = 0; d.length < room(); p ^= 1) d.push(p ? 17 : 236);
+  const k = BLOCKS[v], small = Math.floor(d.length / k), long = d.length % k, parts = []; for (let i = 0, at = 0; i < k; i++) { const n = small + (i >= k - long ? 1 : 0); parts.push(d.slice(at, at + n)); at += n; } const ecs = parts.map((p) => rest(p, EC[v])), out = [];
+  for (let i = 0; i <= small; i++) for (const p of parts) if (i < p.length) out.push(p[i]); for (let i = 0; i < EC[v]; i++) for (const e of ecs) out.push(e[i]);
+  const N = 17 + 4 * v, m = Array.from({ length: N }, () => Array(N).fill(null)), set = (r, c, x) => { if (r >= 0 && c >= 0 && r < N && c < N) m[r][c] = x ? 1 : 0; };
+  for (const [r, c] of [[0, 0], [0, N - 7], [N - 7, 0]]) for (let i = -1; i < 8; i++) for (let j = -1; j < 8; j++) { const e = Math.max(Math.abs(i - 3), Math.abs(j - 3)); set(r + i, c + j, e === 3 || e < 2); }
+  for (const r of ALIGN[v]) for (const c of ALIGN[v]) if (m[r][c] === null) for (let i = -2; i < 3; i++) for (let j = -2; j < 3; j++) set(r + i, c + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
+  for (let i = 8; i < N - 8; i++) { if (m[6][i] === null) m[6][i] = 1 - i % 2; if (m[i][6] === null) m[i][6] = 1 - i % 2; }
+  const format = (mask) => { const f = bch(mask, 0x537, 10) ^ 0x5412; for (let i = 0; i < 15; i++) { const x = f >> i & 1; if (i < 6) set(i, 8, x); else if (i < 8) set(i + 1, 8, x); else set(N - 15 + i, 8, x); if (i < 8) set(8, N - 1 - i, x); else if (i < 9) set(8, 7, x); else set(8, 14 - i, x); } set(N - 8, 8, 1); }; format(0);
+  if (v > 6) { const f = bch(v, 0x1f25, 12); for (let i = 0; i < 18; i++) { const r = Math.floor(i / 3), c = N - 11 + i % 3; set(r, c, f >> i & 1); set(c, r, f >> i & 1); } }
+  const free = m.map((r) => r.map((x) => x === null)); let n = 0; for (let c = N - 1, up = true; c > 0; c -= 2, up = !up) { if (c === 6) c--; for (let i = 0; i < N; i++) { const r = up ? N - 1 - i : i; for (const q of [c, c - 1]) if (free[r][q]) { m[r][q] = n < out.length * 8 ? out[n >> 3] >> (7 - n % 8) & 1 : 0; n++; } } }
+  const flip = (f) => m.forEach((row, r) => row.forEach((_, c) => { if (free[r][c] && f(r, c) === 0) row[c] ^= 1; }));
+  const bad = () => { let p = 0, dark = 0; const T = m[0].map((_, c) => m.map((r) => r[c])); for (const g of [m, T]) for (const row of g) { const t = row.join(''); for (const q of t.match(/0{5,}|1{5,}/g) || []) p += q.length - 2; for (let i = t.indexOf('1011101'); i >= 0; i = t.indexOf('1011101', i + 1)) if (/^0000/.test(t.slice(i + 7)) || /0000$/.test(t.slice(0, i))) p += 40; }
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { dark += m[r][c]; if (r && c && m[r][c] === m[r - 1][c] && m[r][c] === m[r][c - 1] && m[r][c] === m[r - 1][c - 1]) p += 3; } return p + 10 * Math.floor(Math.abs(dark / N / N * 20 - 10)); };
+  let best = [Infinity, 0]; MASKS.forEach((f, i) => { flip(f); format(i); const p = bad(); if (p < best[0]) best = [p, i]; flip(f); }); flip(MASKS[best[1]]); format(best[1]); return m;
+}

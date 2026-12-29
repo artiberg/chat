@@ -1,0 +1,44 @@
+# One program: artichat@home (the home server) or artichat@cards (the directory). It is shut in: a user that exists only while it runs, no files but its own data, no other programs' memory, a limit on what it may use.
+[Unit]
+Description=Arti Berg Chat: %i
+After=network-online.target
+Wants=network-online.target
+# moved to another machine, or an unfinished `artichat-data in`: it does not start, by hand either
+ConditionPathExists=!/etc/artichat/%i.moved
+ConditionPathExists=!/etc/artichat/%i.putting
+StartLimitIntervalSec=0
+[Service]
+EnvironmentFile=/etc/artichat/%i.env
+WorkingDirectory=/opt/artichat/now
+ExecStart=/usr/bin/node --no-warnings --max-old-space-size=512 $ARGS
+Restart=always
+RestartSec=2
+DynamicUser=yes
+User=artichat-%i
+StateDirectory=artichat-%i
+StateDirectoryMode=0700
+UMask=0077
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=1G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=64
+[Install]
+WantedBy=multi-user.target

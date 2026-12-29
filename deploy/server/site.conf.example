@@ -1,0 +1,20 @@
+# /etc/artichat/site.conf: what this machine is. Leave a name empty when the machine is not that. After a change: sudo artichat-setup.
+HOME_NAME=chat1.example.com                 # a home server with this name
+PAGE_NAME=chat1.example.com                 # hands out the page at https://NAME/chat.html (may be the same name as the home server)
+CARDS_NAME=                                 # the card directory: needs a name of its own
+# The same on ALL your machines. HOMES and CARDS are written into the page.
+HOMES=https://chat1.example.com,https://chat2.example.com
+CARDS=https://cards.example.com
+# Who may join: addresses and domains, in quotes, with spaces between. '*' is anybody. To invite somebody, change it on each machine, and run sudo artichat-setup there.
+WHO="you@example.com example.org"
+# Only for the directory: how its mails with a code go out. The password lies in /etc/artichat/mail-password (one line, readable by root only).
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587                               # or 465
+SMTP_USER=chat@example.com
+MAIL_FROM=chat@example.com
+# Only when this home server handed out the page before, and another name does now (https:// and that name): people who open the old address are told where it is, and can erase what the browser kept.
+PAGE_MOVED_TO=
+# The hour at which this machine restarts, when an update needs it. Not the same on both home servers.
+RESTART_AT=04:30
+# Leave this empty. self: a certificate of its own instead of a real one, for a trial, or while a server is moved.
+CERT=

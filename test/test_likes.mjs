@@ -1,0 +1,16 @@
+// Look-alike addresses are not told of, though the table for it is in the page; and a creator can add somebody without a word in the conversation.
+import { World, until, tester, sleep } from './world.mjs'; import { nameKey } from '../src/names.mjs'; import { isEmail } from '../src/proto.mjs'; 
+const T = tester(), A = 'http://127.0.0.1:22096', B = 'http://127.0.0.1:22097', S = [A, B];
+const mk = async (w, name, display) => { const c = await w.client().create({ name, display, servers: S, label: 'x' }); await w.confirm(c); return c; };
+await T.test('look-alikes', async () => {
+  const w = new World(); S.forEach((u) => w.add(u)); const a = await mk(w, 'anna@ex.se', 'Anna'), bob = await mk(w, 'bob@ex.se', 'Bob'); a.addContact((await a.lookup('bob@ex.se')).card, 'lookup');
+  for (const n of ['b\u043eb@ex.se', '\uff42ob@ex.se', 'b0b@ex.se']) { const e = await mk(w, n, 'Bob'); e.newConv([e.addContact((await e.lookup('anna@ex.se')).card, 'lookup')]); await until(() => a.list().some((x) => x.creator === e.outer.iid), 'request'); await a.askAbout(e.outer.iid);
+    const r = a.list().find((x) => x.creator === e.outer.iid); console.log(`     ${n} (${JSON.stringify(n).length > 11 ? [...n].map((c) => c.charCodeAt(0) > 127 ? 'U+' + c.charCodeAt(0).toString(16) : c).join('') : n}): isEmail ${isEmail(n)}, nameKey the same as Bob's: ${nameKey(n) === nameKey('bob@ex.se')}, the directory says: ${a.asked.get(e.outer.iid)}`); T.ok(r.twin || r.like === 'bob@ex.se' || a.alarms.some((x) => /look/.test(x.text)), 'something is said of an address that looks like Bob\'s'); }
+  w.stop();
+});
+for (const wrote of [true, false]) await T.test(`a silent addition, ${wrote ? 'after' : 'before'} I have written there`, async () => {
+  const w = new World(); S.forEach((u) => w.add(u)); const a = await mk(w, 'anna@ex.se', 'Anna'), m = await mk(w, 'mal@ex.se', 'Mallory'), z = await mk(w, 'zoe@ex.se', 'Zoe'); const cid = m.newConv([m.addContact((await m.lookup('anna@ex.se')).card, 'lookup')]); await until(() => a.list().length, 'request'); a.accept(cid, true); await until(() => a.list()[0].ready, 'open'); m.send(cid, 'text', 'hi'); await until(() => a.list()[0].msgs.length, 'hi'); if (wrote) { a.send(cid, 'text', 'hello'); await until(() => m.list()[0].msgs.some((x) => x.body === 'hello'), 'hello'); }
+  m.addContact((await m.lookup('zoe@ex.se')).card, 'lookup'); const c = m.S.convs[cid]; m.settleOne = () => {}; m.gen({ r: (await import('../src/prims.mjs')).unb64u(c.r), g: 2 }, [m.outer.iid, a.outer.iid, z.outer.iid], 'Mallory', true);          // a changed app: the new list, and no "next"
+  await until(() => a.list()[0].members.length === 3, 'three'); await sleep(500); const l = a.list()[0]; let err = ''; try { a.send(cid, 'text', 'for Mallory only?'); } catch (e) { err = e.message; } T.ok(wrote ? !err : /group of 3/.test(err) && l.wider, wrote ? 'I am in it as in any other chat' : 'I said yes to one person: asked once more before I write: ' + err); console.log('     Anna sees: title', JSON.stringify(l.title), 'members', l.members.length, 'in the messages:', l.msgs.map((x) => x.kind).join(), '; alarms:', a.alarms.length); T.ok(l.msgs.some((x) => x.kind === 'in' && JSON.parse(x.body).includes(z.outer.iid) && l.unread <= 1) || a.alarms.length > 0, 'something in the conversation says that somebody has come in'); w.stop();
+});
+T.end();

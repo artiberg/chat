@@ -1,0 +1,8 @@
+// Who once had R (the paper line, or a device that is blocked since) leaves one malformed entry in the self store: no device of the owner's opens again.
+import { World, until, tester, sleep } from './world.mjs'; import * as P from '../src/prims.mjs';
+const T = tester(), A = 'http://127.0.0.1:22096', B = 'http://127.0.0.1:22097', S = [A, B], w = new World(); S.forEach((u) => w.add(u)); const st = w.store(), st2 = w.store();
+const a = await w.client({ store: st }).create({ name: 'anna@ex.se', display: 'Anna', servers: S, label: 'phone' }); const a2 = w.client({ store: st2 }), { digits, done } = await a.linkStart(async () => true); await Promise.all([a2.linkJoin({ name: 'anna@ex.se', digits, servers: S, label: 'laptop' }), done]); const line = await a.makePaper(); await sleep(500);
+const thief = await w.client().usePaper(line, { label: 'thief' }); await sleep(500); const blob = P.b64u(P.encrypt(thief.me.self, P.pad(new TextEncoder().encode(JSON.stringify({ k: 'conv/x/y', v: { r: 1 }, t: Date.now() }))), new TextEncoder().encode('self'))); for (const u of S) await thief.authed(u, 'selfput', { blobs: [blob] }); await sleep(1500);
+await a.block(a.devices().find((d) => d.label === 'thief').id); for (const d of a.devices().filter((d) => d.paper)) await a.block(d.id); T.ok(a.running && !a.lost, 'the owner blocks the thief and the line'); await sleep(800); await a.save(); await a2.save(); a.stop(); a2.stop(); thief.stop(); await sleep(200);
+for (const [n, s] of [['phone', st], ['laptop', st2]]) { let e = null; const c = w.client({ store: s }); try { await c.open(); } catch (x) { e = x; } T.ok(!e, `the ${n} opens again` + (e ? `: ${e.code || ''} ${e.message}` : '')); if (!e) c.stop(); }
+w.stop(); T.end();

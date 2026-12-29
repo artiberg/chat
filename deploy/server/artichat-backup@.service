@@ -1,0 +1,15 @@
+# A copy of the data each night, seven kept. The home server's copy is without the texts that live ten days (copy.mjs), or "deleted" would not be true.
+[Unit]
+Description=Arti Berg Chat: a copy of the data of %i
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/artichat/now
+ExecStart=/bin/sh /opt/artichat/now/deploy/server/backup.sh %i
+DynamicUser=yes
+User=artichat-%i
+StateDirectory=artichat-%i
+StateDirectoryMode=0700
+UMask=0077
+ProtectHome=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=

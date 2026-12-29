@@ -1,0 +1,8 @@
+// The wall against a server that lies, as the page and the command use it: an answer that does not fit the table is no answer.
+import { ask } from '../src/wire.mjs'; import { edge } from '../src/edge.mjs'; import { encode } from '../src/binson.mjs'; import { tester, P } from './groups.mjs';
+const T = tester(), CARDS = 'https://cards.example', HOME = 'https://home.example', call = edge(ask, CARDS), lie = (o) => async () => new Response(encode(o), { status: 200, headers: { 'content-type': 'application/x-binson' } }), b = (n) => P.randomBytes(n), said = async (u, op, q, o) => { try { return await call(u, op, q, { fetch: lie(o) }); } catch (e) { return e.code; } };
+const q = { wait: 0, boxes: [] };
+T.ok((await said(HOME, 'poll', q, { news: [], day: 5, more: 1 })).day === 5, 'a right answer, with a field that is not known here');
+for (const [w, o] of Object.entries({ 'no news': { day: 5 }, 'news is a text': { news: 'x', day: 5 }, 'a day of 2^60': { news: [], day: 2n ** 60n }, 'a day below 0': { news: [], day: -1 }, 'a blob that is a text': { news: [{ i: 0, blobs: ['x'], days: [[]], from: 0, next: 1, end: 1 }], day: 5 }, 'three numbers for a day': { news: [{ i: 0, blobs: [b(50)], days: [[1, 0, 0]], from: 0, next: 1, end: 1 }], day: 5 } })) T.ok(await said(HOME, 'poll', q, o) === 'net', 'poll: ' + w);
+T.ok(await said(HOME, 'challenge', {}, { c: b(31) }) === 'net', 'a challenge of 31 bytes'); T.ok(await said(CARDS, 'card', { name: 'a' }, { card: 'x', checked: 1 }) === 'net', 'the directory: a card that is a text');
+T.ok(await said(CARDS, 'poll', q, { news: 'x' }) === 'net' && await said(HOME, 'claim', {}, { any: 1 }) === 'net', 'an operation of the other kind of server: there is no table for its answer, so there is no answer'); T.end();

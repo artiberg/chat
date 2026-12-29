@@ -1,0 +1,4 @@
+#!/bin/sh
+# ARTICHAT_MAIL for the directory: TO SUBJECT, the text on standard input. By msmtp, with the account in /etc/artichat/msmtprc; the password comes to the service as a credential.
+# What msmtp complains of goes to the log, but without the address: the log is not to know who joins.
+if e=$({ printf 'From: %s\nTo: %s\nSubject: %s\nDate: %s\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nAuto-Submitted: auto-generated\n\n' "$MAIL_FROM" "$1" "$2" "$(LC_ALL=C date -R)"; cat; } | msmtp -C /etc/artichat/msmtprc --passwordeval "cat $CREDENTIALS_DIRECTORY/mail-password" -- "$1" 2>&1); then exit 0; else c=$?; printf '%s\n' "$e" | sed 's/[^ <,;:]*@[^ >,;:]*/(an address)/g' >&2; exit $c; fi

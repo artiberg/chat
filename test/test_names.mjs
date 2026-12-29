@@ -1,0 +1,6 @@
+// Names in a class: none is a method and also set on the object (the method would be gone from then on), and none is there twice (the later one wins, without a word). node test_names.mjs
+import { readFileSync, readdirSync } from 'node:fs'; import { transform } from 'esbuild'; let bad = 0, n = 0; const src = new URL('../src/', import.meta.url), ok = (c, t) => { n++; if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', t); };
+for (const f of readdirSync(src).filter((x) => x.endsWith('.mjs'))) { const s = readFileSync(new URL(f, src), 'utf8');
+  const m = new Set([...s.matchAll(/^ {2,4}(?:static |async |get |\*)*([a-zA-Z0-9_]+)\([^)\n]*\)? ?.*\{/gm)].map((x) => x[1])), set = new Set([...s.matchAll(/\bthis\.([a-zA-Z0-9_]+)\s*(?:\|\||&&|\?\?|[-+])?=(?![=>])/g)].map((x) => x[1])), both = [...m].filter((x) => set.has(x)); ok(!both.length, `${f}: ${m.size} methods, ${set.size} names that are set${both.length ? ', in both: ' + both.join(', ') : ''}`);
+  const { warnings } = await transform(s, { loader: 'js', format: 'esm', logLevel: 'silent' }); ok(!warnings.length, `${f}: the builder warns of nothing${warnings.map((w) => ' | ' + w.text + ' line ' + w.location?.line).join('')}`); }
+console.log(`${n - bad} of ${n} ok`); process.exit(bad ? 1 : 0);

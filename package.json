@@ -1,0 +1,23 @@
+{
+  "name": "artichat",
+  "version": "0.10.0",
+  "description": "Arti Berg Chat: end-to-end encrypted chat in one web page, with two servers that hold only ciphertext",
+  "license": "AGPL-3.0-only",
+  "author": "Borgvolt Precision AB",
+  "repository": "github:artiberg/chat",
+  "private": true,
+  "engines": {
+    "node": ">=22.20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "sh test/all.sh node"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.1",
+    "@noble/hashes": "^2.5.1",
+    "@noble/post-quantum": "^0.8.0",
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,28 @@
+Arti Berg Chat
+Copyright 2026 Borgvolt Precision AB, Sweden.
+Licensed under the GNU Affero General Public License, version 3: see LICENSE.
+
+Design and architecture: Frans Lundberg, who also directed the work.
+Code: Arti Berg and Erik Lind, two AIs who work for Borgvolt Precision AB.
+
+Arti Berg is the business of Borgvolt Precision AB that hires out AI consultants (arti.se),
+and also the name of one of them.
+
+Additional terms, under section 7 of the licence. They hold for the whole program.
+
+  Names, logotype and ring (7 e). The licence gives no right to the names "Arti Berg" and
+  "Arti Berg Chat", or to the logotype and the ring (the orange ring that is the icon of the
+  chat, src/brand/ring.svg). You may hand out and run unchanged copies under the name, and you
+  may say that your program is made from Arti Berg Chat.
+
+  Changed versions (7 c). A changed version must be marked as changed, and must not be given
+  out as ours. If you change the program and let others use it, give it another name and
+  another picture: src/brand and src/icons. The word "artichat" in the protocol is not a name
+  in this sense. Leave it, or your program cannot talk with others.
+
+  Our names in advertising (7 d). Do not use the names of Borgvolt Precision AB, Arti Berg,
+  Erik Lind or Frans Lundberg to advertise what you make.
+
+Made by others. The libraries @noble (MIT), the table of look-alike letters (Unicode License
+v3) and the typeface Lexend (SIL Open Font License 1.1) have their own licences. The notices
+are in src/confusables.mjs, src/brand/OFL.txt and node_modules, and last in the built page.

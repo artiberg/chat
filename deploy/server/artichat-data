@@ -1,0 +1,78 @@
+#!/bin/bash
+# To move a home server or the directory to another machine, or to put back a copy. What it finds wrong it says, and then nothing is changed.
+#   sudo artichat-data out home|cards FILE            on the OLD machine: stops the program for good, and writes ALL its data into FILE
+#   sudo artichat-data in home|cards FILE [--replace] on the NEW machine, or after a loss: FILE becomes the data here, and the program starts with it. What was here before is kept beside it.
+#   sudo artichat-data copy home|cards FILE           a copy to keep elsewhere; the program goes on. For a home server without the messages, for they are to be gone after ten days
+#   sudo artichat-data count home|cards [FILE]        how much there is
+set -euo pipefail; umask 077; die() { echo "!! $*" >&2; exit 1; }; say() { echo "== $*"; }; [ "$(id -u)" = 0 ] || die 'run it with sudo'
+do=${1:-}; what=${2:-}; file=${3:-}; [[ $do =~ ^(out|in|copy|count)$ && $what =~ ^(home|cards)$ ]] && { [ -n "$file" ] || [ "$do" = count ]; } || { sed -n '2,6s/^# \{0,1\}//p' "$0" >&2; exit 1; }
+D=/var/lib/artichat-$what; U=artichat@$what; E=/etc/artichat; [ -z "$file" ] || file=$(readlink -m -- "$file")
+[ "$what" = home ] && T="ids devs blobs" || T="cards"
+# read only: a copy that is not whole, or that is something else, is refused. (The program may be running: SQLite sees to it that one moment is read.)
+count() { [ -f "$1" ] || die "$1 is not there"; node --no-warnings - "$1" $T <<'X'
+const { DatabaseSync } = require('node:sqlite'), [, , f, ...t] = process.argv; const no = (w) => { console.error('!! ' + f + ': ' + w); process.exit(1); };
+try { const d = new DatabaseSync(f, { readOnly: true }); d.exec('PRAGMA busy_timeout=20000; BEGIN'); const r = d.prepare('PRAGMA integrity_check').get().integrity_check; if (r !== 'ok') no('it is damaged: ' + r);
+  const has = new Set(d.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name)); if (!t.every((x) => has.has(x))) no('this is not the data of ' + (t[0] === 'ids' ? 'a home server' : 'a directory'));
+  console.log(t.map((x) => `${d.prepare(`SELECT count(*) AS n FROM ${x}`).get().n} ${{ ids: 'identities', devs: 'devices', blobs: 'entries', cards: 'addresses' }[x]}`).join(', ')); } catch (e) { no('it cannot be read as a database: ' + e.message); }
+X
+}
+answers() { local p i; [ "$what" = home ] && p=8110 || p=8111; for i in $(seq 40); do curl -sf --noproxy '*' -m 3 --data-raw '@A' "http://127.0.0.1:$p/v2/info" >/dev/null && return 0; sleep 0.5; done; return 1; }
+give() { sync "$file"; [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:$SUDO_GID" "$file"; say "$file: $1"; }          # to whoever asked, so that it can be fetched
+room() { [ -f "$D/data.db" ] || die "there is no data of '$what' on this machine"; [ ! -e "$file" ] || die "$file is there already"; [ -d "$(dirname "$file")" ] || die "$(dirname "$file") is not there"
+  local need; need=$(du -cm "$D"/data.db* | tail -n 1 | cut -f1); [ "$(df -m --output=avail "$(dirname "$file")" | tail -n 1)" -gt $((need + 50)) ] || die "there is no room for $need MB at $(dirname "$file")"; }
+whole() { node --no-warnings -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync(process.argv[1]).prepare("VACUUM INTO ?").run(process.argv[2])' "$D/data.db" "$file"; }
+# from here to the end whatever happens: a line that drops half way would leave the program stopped, and no word of it
+through() { trap "" HUP INT TERM; }
+# the newest that a file knows of, in hours ago: what has happened since is not in it
+age() { node --no-warnings - "$1" $T <<'X'
+const { DatabaseSync } = require('node:sqlite'), [, , f, t] = process.argv, d = new DatabaseSync(f, { readOnly: true }), q = (s) => Number(Object.values(d.prepare(s).get())[0] ?? 0);
+const at = t === 'ids' ? Math.max(q('SELECT max(at) FROM blobs'), q('SELECT max(seen) FROM devs')) : q('SELECT max(checked) FROM cards'); console.log(at ? Math.max(0, Math.round((Date.now() - at) / 3600e3)) : -1);
+X
+}
+# `in` was cut off (lost power, a hard kill) after the program was stopped: what was here goes back in its place, and the program starts. While this mark is there it does not start (artichat@.service).
+putback() { local K x; [ -f "$E/$what.putting" ] || return 0; K=$(cat "$E/$what.putting"); systemctl stop "$U"
+  if [ -n "$K" ] && [ -d "$K" ]; then for x in data.db data.db-wal data.db-shm data.db-journal; do [ ! -e "$K/$x" ] || mv -f "$K/$x" "$D/$x"; done; sync "$D/"; rmdir "$K"; fi
+  rm -f "$D/data.db.new" "$E/$what.putting"; systemctl start "$U"; say "an 'in' was cut off here: what was here before is back in its place"; }
+# one at a time: a second one would take the first for one that was cut off
+[ "$do" = count ] || { exec 9> "$E/$what.lock"; flock -n 9 || die 'another artichat-data is at work here. Wait until it is done.'; }
+case $do in
+count) count "${file:-$D/data.db}";;
+copy) room; if [ "$what" = home ]; then node --no-warnings /opt/artichat/now/copy.mjs "$D/data.db" "$file" >/dev/null; else whole; fi || { rm -f "$file"; die 'the copy could not be written'; }; give "$(count "$file")";;
+out)
+  putback; room; through
+  # the file has its name when all is done, and not before: a file with that name means that this machine has let go
+  end=$file; file=$file.part; rm -f "$file"; gone=''; [ ! -f "$E/$what.moved" ] || gone=1
+  back() { [ "$BASHPID" = $$ ] || exit 1; trap - ERR; rm -f "$file"; [ -z "$gone" ] || die "$1. The program stays off: it was moved away before."; rm -f "$E/$what.moved"; systemctl enable -q "$U" "artichat-backup@$what.timer" || true; systemctl start "$U" "artichat-backup@$what.timer"; die "$1. Nothing is changed: the program runs here as before."; }
+  set -E; trap 'back "it stopped at line $LINENO of artichat-data"' ERR
+  systemctl stop "$U"
+  have=$(count "$D/data.db") || back 'the data here cannot be read'
+  whole || back 'the copy could not be written'
+  got=$(count "$file") && [ "$got" = "$have" ] || back "the copy is not the same ($have here)"
+  # from now on this machine is not that any more, also after a restart, and also when setup.sh is run: two with the same name would each take what the other does not see
+  systemctl disable -q --now "$U" "artichat-backup@$what.timer"; date '+moved away %F %H:%M' > "$E/$what.moved"; sync "$E/$what.moved" "$E"
+  sync "$file"; [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:$SUDO_GID" "$file"; mv -n "$file" "$end"; file=$end; sync "$(dirname "$file")"; trap - ERR; say "$file: $got"; say "sha256 $(sha256sum "$file" | cut -c1-64)"; say "The program is stopped here, and stays so. Take the file to the new machine, and there: sudo artichat-data in $what FILE"; say "Did you change your mind? Only if you have NOT run 'in' on the new machine, for then the new one has what this one lacks. Here: sudo rm $E/$what.moved && sudo systemctl enable --now $U artichat-backup@$what.timer";;
+in)
+  systemctl cat "$U" >/dev/null 2>&1 && [ -f "$E/$what.env" ] && [ -d "$D/" ] || die "this machine is not set up as '$what' yet: run deploy/setup.sh first"; [ ! -f "$E/$what.moved" ] || die "'$what' was $(cat "$E/$what.moved") from this machine. If it shall come back here: sudo rm $E/$what.moved, and once more"
+  putback; [ ! -s "$file-wal" ] || die "$file-wal lies beside it: this is not a copy but a data base in use. Make one with: artichat-data out"
+  new=$(count "$file") || exit 1; say "$file: $new"; sum=$(sha256sum "$file" | cut -c1-64); say "sha256 $sum (the same as 'out' or 'copy' said?)"
+  h=$(age "$file") || h=-1; [ "$h" -lt 0 ] || say "the newest that it knows of is $h hours old"
+  [ "$h" -lt 6 ] || if [ "$what" = home ]; then say "NOTE: what has happened since is not in it. A device that was blocked since then is let in here again, until its owner has opened the app. Ask everybody to open the app at once."
+    else say "NOTE: what has happened since is not in it. Somebody who has begun again since then, with a new key, is given out with the old one."; fi
+  [[ $new != 0\ * ]] || die 'there is nobody in it'
+  if [ -f "$D/data.db" ]; then old=$(count "$D/data.db") || old='it cannot be read'; [[ $old == 0\ * ]] || [ "${4:-}" = --replace ] || die "there is data here already ($old). If the file shall take its place: the same command with --replace at the end"; fi
+  [ "$(df -m --output=avail "$D" 2>/dev/null | tail -n 1)" -gt $(($(du -m "$file" | cut -f1) + 50)) ] || die "there is no room at $D"
+  # beside the data first, while the program still runs: then what is left to do takes a moment, however large the file is
+  rm -f "$D/data.db.new"; cp "$file" "$D/data.db.new" && [ "$(sha256sum < "$D/data.db.new" | cut -c1-64)" = "$sum" ] || { rm -f "$D/data.db.new"; die 'the file could not be copied. Nothing is changed.'; }
+  chown --reference="$D/" "$D/data.db.new"; chmod 600 "$D/data.db.new"; sync "$D/data.db.new"
+  K=$D/before-$(date +%F-%H%M%S); while [ -e "$K" ]; do K=$K+; done; through; placed=''
+  # (a failure inside $(...) comes here from a shell of its own: that one only ends. K is there until what was here is back: never twice)
+  undo() { [ "$BASHPID" = $$ ] || exit 1; trap - ERR; systemctl stop "$U" || true; [ -z "$placed" ] || [ ! -d "$K" ] || rm -f "$D"/data.db "$D"/data.db-*; echo "$K" > "$E/$what.putting"; putback >/dev/null; die "$1. What was here before is back."; }
+  set -E; trap 'undo "it stopped at line $LINENO of artichat-data"' ERR
+  mkdir "$K"; chown --reference="$D/" "$K"; echo "$K" > "$E/$what.putting"; sync "$E/$what.putting" "$E" "$D/"; systemctl stop "$U"
+  # data.db-wal and data.db-shm belong to the old data: left there, they would be written over the new
+  for x in data.db data.db-wal data.db-shm data.db-journal; do [ ! -e "$D/$x" ] || mv "$D/$x" "$K/"; done; sync "$K" "$D/"
+  mv "$D/data.db.new" "$D/data.db"; placed=1; sync "$D/"; rm "$E/$what.putting"; sync "$E"
+  systemctl enable -q "$U" "artichat-backup@$what.timer"; systemctl start "$U" "artichat-backup@$what.timer"; answers || undo "the program does not answer with this data (journalctl -u $U)"
+  now=$(count "$D/data.db") || undo 'the data cannot be read after the start'; [ "${now%% *}" -ge "${new%% *}" ] || undo "after the start there is less than in the file: $now"; trap - ERR
+  say "in use here: $now"; if [ -e "$K/data.db" ]; then say "what was here before: $K. The old messages are in it: when all is well, sudo rm -r $K"; else rmdir "$K" 2>/dev/null || true; fi;;
+esac

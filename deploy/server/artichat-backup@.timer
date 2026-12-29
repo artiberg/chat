@@ -1,0 +1,8 @@
+[Unit]
+Description=Arti Berg Chat: a copy of the data of %i each night
+[Timer]
+OnCalendar=*-*-* 03:10
+RandomizedDelaySec=20m
+Persistent=true
+[Install]
+WantedBy=timers.target

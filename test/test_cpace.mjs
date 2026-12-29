@@ -1,0 +1,14 @@
+import * as C from '../src/cpace.mjs';
+const u = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16)), hx = (b) => Buffer.from(b).toString('hex'), te = (s) => new TextEncoder().encode(s);
+let bad = 0; const ok = (c, w) => { console.log(c ? 'ok  ' : 'FAIL', w); bad += !c; };
+const CI = u('0b415f696e69746961746f720b425f726573706f6e646572'), sid = u('7e4b4791d6a8ef019b936c79fb7f2c57'), g = C.generator(te('Password'), CI, sid);
+ok(hx(g.toBytes()) === '222b6b195fe84b1652badb6f6a3ae3d24341e7306967f0b8115b40d5698c7e56', 'generator');
+const ya = C.scalarFrom(u('da3d23700a9e5699258aef94dc060dfda5ebb61f02a5ea77fad53f4ff0976d08')), yb = C.scalarFrom(u('d2316b454718c35362d83d69df6320f38578ed5984651435e2949762d900b80d'));
+const Ya = C.share(g, ya), Yb = C.share(g, yb);
+ok(hx(Ya) === 'd6bac480f2c386c394efc7c47adb9925dcd2630b64f240c50f8d0eec482b9157', 'Ya'); ok(hx(Yb) === '3ea7e0b19560d7c0b0f5734f63b955286dfa8232b5ebe63324e2d9e7433f7258', 'Yb');
+const K = C.secret(ya, Yb); ok(hx(K) === '80b69a8a76457ab6a4d7f887a4bf6b55a2f80ac19c333f917a05fc9887c8b40f' && hx(C.secret(yb, Ya)) === hx(K), 'K, both ways');
+const got = hx(C.isk(sid, K, Ya, te('ADa'), Yb, te('ADb')));
+ok(got === 'b69effbf61b51d56401c0f65601abe428de8206feaaf0e32198896dcae7b35cd2b38950a39dfd5d4a79164614c2984f7daa460b588c1e80c3fa2068af7900447', 'ISK ' + got.slice(0, 16));
+let threw = 0; for (const p of [new Uint8Array(32), new Uint8Array(32).fill(255)]) try { C.secret(ya, p); } catch { threw++; } ok(threw === 2, 'the neutral element and a bad point are refused');
+ok(hx(C.scalarBytes(ya)) === 'da3d23700a9e5699258aef94dc060dfda5ebb61f02a5ea77fad53f4ff0976d08', 'a scalar there and back');
+process.exit(bad ? 1 : 0);

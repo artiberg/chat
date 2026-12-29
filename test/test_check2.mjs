@@ -1,0 +1,25 @@
+// The check with 4 digits: "a run takes one answer". With two devices open, a server that shows each of them another answer gets one guess at each.
+import { World, until, tester, sleep } from './world.mjs'; import * as P from '../src/prims.mjs'; import * as C from '../src/cpace.mjs';
+const T = tester(), A = 'http://127.0.0.1:22096', B = 'http://127.0.0.1:22097', S = [A, B], { b64u, unb64u } = P, te = (s) => new TextEncoder().encode(s);
+const w = new World(); S.forEach((u) => w.add(u)); const mk = async (name) => { const c = await w.client().create({ name, display: name.split('@')[0], servers: S, label: name }); await w.confirm(c); return c; };
+// each device of Anna's gets what the servers want to show it: `hide` holds, for each, the blobs that are kept from it
+const hide = { a1: new Set(), a2: new Set() }, filt = (who) => async (u, op, body, o) => { const r = await w.net(u, op, body, o); await sleep(80);          // (as on a real network)
+  if (op === 'poll') for (const x of r.news) { const k = x.blobs.map((s) => !hide[who].has(s)); x.blobs = x.blobs.filter((_, i) => k[i]); if (x.days) x.days = x.days.filter((_, i) => k[i]); } return r; };
+const a1 = await w.client({ net: filt('a1') }).create({ name: 'anna@ex.se', display: 'Anna', servers: S, label: 'one' }); await w.confirm(a1); const eve = await mk('eve@ex.se'); const cid = a1.newConv([a1.addContact((await a1.lookup('eve@ex.se')).card, 'card')]);
+await until(() => eve.list().length, 'ticket'); eve.accept(cid, true); await until(() => eve.list()[0].ready, 'open'); const a2 = w.client({ net: filt('a2') }), { digits, done } = await a1.linkStart(async () => true); await Promise.all([a2.linkJoin({ name: 'anna@ex.se', digits, servers: S, label: 'two' }), done]); await until(() => a2.list()[0]?.ready, 'two');
+const d = a1.checkStart(cid); await until(() => a2.selfKeys('check/').length, 'the run is known to both'); await until(() => eve.checkWaiting(cid), 'check1'); const { run, Ya } = JSON.parse(eve.checkWaiting(cid).m.body), r = unb64u(run);
+const guess = (g) => { const y = C.scalar(), Yb = C.share(C.generator(te(g), eve.checkCI(a1.outer.iid, eve.outer.iid), r), y), t = eve.checkTags(r, C.secret(y, unb64u(Ya)), unb64u(Ya), Yb); return JSON.stringify({ run, Yb: b64u(Yb), B: b64u(t.B) }); };
+const post = (body, not) => { const mid = eve.send(cid, 'check2', body), m = eve.S.convs[cid].msgs[mid]; hide[not].add(eve.S.boxes[m.g].todo[m.h].blob); };
+post(guess(d === '0000' ? '0001' : '0000'), 'a2'); post(guess(d), 'a1');          // the first guess is wrong, the second right: what matters is that a second one is taken
+await sleep(4000); const how = (c) => c.contacts()[0].how; console.log('     device one says:', a1.alarms.map((x) => x.text).join(' | ')); console.log('     the contact is now:', how(a1), 'on one,', how(a2), 'on two');
+T.ok(how(a1) !== 'digits' && how(a2) !== 'digits', 'after a wrong answer in a run no other answer to it is taken');
+// The one who cannot write just then (here: a clock that is wrong) still finds what it finds: right is right, and nothing is thrown through the reading of messages.
+await T.test('right digits, and no way to say so', async () => {
+  const bo = await mk('bo@ex.se'), cy = await mk('cy@ex.se'), id = bo.newConv([bo.addContact((await bo.lookup('cy@ex.se')).card, 'card')]); await until(() => cy.list().length, 'ticket'); cy.accept(id, true); await until(() => cy.list()[0].ready && bo.list()[0].ready, 'open');
+  const say = bo.send, four = bo.checkStart(id); bo.send = function (c, kind, ...z) { if (kind === 'check3') throw new Error('The clock of this device is 3 days ahead.'); return say.call(this, c, kind, ...z); }; await until(() => cy.checkWaiting(id), 'check1'); cy.checkAnswer(id, four);
+  await until(() => bo.checkSays(id), 'an end'); T.ok(bo.checkSays(id) === 'yes' && bo.contacts()[0].how === 'digits' && !bo.alarms.some((x) => /failed/.test(x.text)), 'right digits are right: ' + bo.checkSays(id)); bo.send = say; cy.send(id, 'text', 'goes on'); await until(() => bo.list()[0].msgs.some((x) => x.body === 'goes on'), 'the next text'); T.ok(true, 'and the next text comes');
+  const again = bo.checkStart(id); await until(() => cy.checkWaiting(id), 'check1'); cy.checkAnswer(id, again === '0000' ? '0001' : '0000'); await until(() => cy.checkSays(id) === 'no' && bo.checkSays(id) === 'no', 'both hear that it failed'); T.ok(cy.contacts().length === 0 || cy.contacts().every((x) => x.how !== 'digits'), 'wrong digits: both know it, and nobody is verified by them');
+  const now = bo.now; bo.now = () => now() - 3600_000; const third = bo.checkStart(id); T.ok(bo.checkSays(id) === '', 'the clock is set back an hour, and new digits are shown: the old "did not match" is not said of them'); await until(() => cy.checkWaiting(id), 'check1'); cy.checkAnswer(id, third);
+  await until(() => cy.checkSays(id) === 'yes', 'right at the other side'); await until(() => bo.checkSays(id) === 'yes', 'and here').catch(() => {}); T.ok(bo.checkSays(id) === 'yes', 'right digits after that: both say so (' + bo.checkSays(id) + ')'); bo.now = now;
+});
+w.stop(); T.end();

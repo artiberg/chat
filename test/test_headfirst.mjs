@@ -1,0 +1,8 @@
+// A member lays the head at the second server first, as a text for one day: it must not be gone for good (SPEC 4.2)
+import { World, until, sleep, tester, call } from './world.mjs'; import * as M from '../src/proto.mjs'; import * as P from '../src/prims.mjs';
+const T = tester(), [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i), w = new World(); w.add(A); w.add(B); const mk = async (n) => { const c = w.client({ poll: 200, tendMs: 1e9 }); await c.create({ name: n + '@ex.se', display: n, servers: [A, B], label: 'L' }); return c; };
+const a = await mk('anna'), e = await mk('eve'); a.putCard(e.cardBytes); e.putCard(a.cardBytes); w.down.add(B); const cid = a.newConv([e.outer.iid], ''); await until(() => e.list().length, 'asked'); await e.accept(cid, true); await until(() => e.list()[0].ready, 'ready');
+const c = e.S.convs[cid], g = c.gens[0], cap = e.cap(c, g), { blobs } = await w.net(A, 'get', { ...e.rd(cap), hashes: [g.head.b] }), x = P.unb64u(blobs[0]), s = w.s.get(B); e.stop();
+await call(s, 'append', { rh: P.b64u(cap.rh), wpk: P.b64u(cap.wpk), blobs, sigs: [P.b64u(M.signBlob(cap, x))], days: [[1, 0, P.b64u(M.signDays(cap, x, 1, 0))]] }); const at = (u) => w.s.get(u).sql('SELECT length(d.data) AS n, d.keep FROM blobs d WHERE d.hash=?').get(P.unb64u(g.head.b));
+T.ok(at(B).keep === 0, 'Eve was at the second server first'); w.pass(3); T.ok(at(B).n === 0, 'three days later the head is gone there'); w.down.delete(B); a.wake?.(); await until(() => at(B)?.n > 0 && at(B).keep === 1, 'laid again'); T.ok(true, 'the creator comes to that server, and the head is there again, as one that is kept'); await sleep(300); T.ok(at(A).n > 0, 'and at the first it never went');
+w.stop(); T.end?.(); process.exit(process.exitCode || 0);

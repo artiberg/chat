@@ -1,0 +1,12 @@
+#!/bin/sh
+# everything, or with "node" only what needs no browser; one line for each part that is well; where not, what failed and the end of the output
+# PY: a Python with playwright, websockets and cryptography
+cd "$(dirname "$0")/.."; bad=0; o=$(mktemp); PY=${PY:-python3}
+run() { if "$@" > "$o" 2>&1 && ! grep -q '^FAIL' "$o"; then echo "ok    $*  ($(tail -1 "$o" | cut -c1-60))"; else bad=1; echo "FAILED $*"; grep -A3 '^FAIL' "$o"; echo ...; grep -v '^ok' "$o" | tail -30; fi; }
+for t in binson wire ops nonsense crash title manyparts broken server2 memory address block block2 slow silent likes check2 mends notices names cpace cards asks flow slots owner passcode passlife removed removed2 boxaddr twins readmark days headfirst headseen newest whoisin tendays tendays2 shorter longaway ticketlost nokey away1 clocks firstwords keyonly kill odd tidy lean one no setback textforms shape away out copy answer attack review2 review3 review4 push news thief moved tries told told2 linked texts lock left90 day later liar edge protocol sides refused cardname worn shaky readers rules rules2; do run node --no-warnings test/test_$t.mjs; done; run test/test_ac.sh; run test/test_held.sh; run python3 test/turn_model.py; run python3 test/move_model.py 1
+if [ "${1:-}" = node ]; then rm -f "$o"; exit $bad; fi
+for e in ${ENGINES:-chromium firefox webkit}; do run $PY test/e2e_binson.py $e; run $PY test/e2e.py $e; run $PY test/e2e_slips.py $e; run $PY test/e2e_drop.py $e; run $PY test/e2e_ticketlost.py $e; run $PY test/e2e_pass.py $e; run $PY test/e2e_about.py $e; done; run env BARE=1 $PY test/e2e.py webkit
+for e in webkit chromium; do run $PY test/e2e_in.py $e; run $PY test/e2e_phone.py $e; run $PY test/e2e_ring.py $e; run $PY test/e2e_newer.py $e; run $PY test/e2e_asks.py $e; run $PY test/e2e_twins.py $e; run $PY test/e2e_away.py $e; run $PY test/e2e_days.py $e; run $PY test/e2e_name.py $e; run $PY test/e2e_called.py $e; run $PY test/e2e_long.py $e; run $PY test/e2e_evil.py $e; run $PY test/e2e_who.py $e; run $PY test/e2e_members.py $e; run $PY test/e2e_address.py $e; run $PY test/e2e_lost.py $e; run $PY test/e2e_news.py $e; done; 
+# a real window, for what is hidden and what the phone freezes
+if command -v xvfb-run > /dev/null && $PY -c 'import websockets' 2> /dev/null; then run xvfb-run -a $PY test/e2e_turn.py; else echo "SKIPPED test/e2e_turn.py: needs xvfb, and websockets for Python"; fi
+rm -f "$o"; exit $bad

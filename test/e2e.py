@@ -1,0 +1,57 @@
+"""The page in real browsers: python e2e.py [engine] [picture dir]. Starts its own servers, on free ports."""
+import atexit, os, re, shutil, socket, subprocess, sys, tempfile, time
+from playwright.sync_api import sync_playwright
+eng = sys.argv[1] if len(sys.argv) > 1 else 'chromium'; pics = sys.argv[2] if len(sys.argv) > 2 else None
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); tmp = tempfile.mkdtemp(); atexit.register(shutil.rmtree, tmp, True); l = [socket.socket() for _ in range(3)]; [s.bind(('127.0.0.1', 0)) for s in l]; PA, PB, PC = (s.getsockname()[1] for s in l); [s.close() for s in l]; A, B, CD = (f'http://127.0.0.1:{x}' for x in (PA, PB, PC)); os.environ['ARTICHAT_PAGE'] = page = f'{tmp}/chat.html'          # two runs at a time do not meet
+subprocess.run(['node', 'build.mjs', f'{A},{B}', CD, page], cwd=root, check=True, stdout=subprocess.DEVNULL)
+def up(p): return subprocess.Popen(['node', '--no-warnings', 'serve.mjs', str(p), f'{tmp}/{p}.db'], cwd=root, stdout=subprocess.PIPE, text=True)
+def ready(x): assert 'server' in x.stdout.readline(); return x
+srv = {p: ready(up(p)) for p in (PA, PB)}; srv[PC] = ready(subprocess.Popen(['node', '--no-warnings', 'serve-cards.mjs', str(PC), f'{tmp}/cards.db', '--demo'], cwd=root, stdout=subprocess.PIPE, text=True)); n = 0; errs = []
+def bare(c):          # BARE=1: a browser that calls the page not secure, or is older: these are not there
+    if os.environ.get('BARE'): c.add_init_script("Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined }); Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => undefined }); Object.defineProperty(Navigator.prototype, 'storage', { get: () => undefined }); delete AbortSignal.any;")
+    return c
+def ok(c, w):
+    global n; n += 1; print('ok  ' if c else 'FAIL', w, flush=True)
+    if not c: raise SystemExit(1)
+try:
+    with sync_playwright() as p:
+        b = getattr(p, eng).launch()
+        def person(w=1100, h=760, dark=False):
+            c = b.new_context(viewport={'width': w, 'height': h}, color_scheme='dark' if dark else 'light', accept_downloads=True); q = bare(c).new_page(); q.set_default_timeout(15000)
+            q.on('pageerror', lambda e: errs.append(str(e))); q.on('console', lambda m: errs.append(m.text) if m.type == 'error' and not (pics and 'apply a stylesheet' in m.text) and 'ERR_CONNECTION' not in m.text and 'Failed to load' not in m.text and 'fetch' not in m.text.lower() and 'CORS' not in m.text and 'could not connect' not in m.text.lower() else None); q.goto(A + '/chat.html'); return q
+        def shot(q, name):
+            if pics: q.screenshot(path=f'{pics}/{name}.png')
+        def new(q, mail, name): q.click('#new'); q.fill('#name', mail); q.fill('#display', name); q.click('button[type=submit]'); q.wait_for_selector('text=the code is'); d = re.search(r'code is (\d{8})', q.inner_text('dialog')).group(1); (shot(q, '1b-code') if name == 'Anna' else None); q.fill('#mailcode', d); q.click('#mailok'); q.wait_for_selector('dialog', state='hidden')
+        anna, bob = person(), person(390, 780, True); shot(anna, '1-start'); new(anna, 'anna@mail.example', 'Anna'); shot(anna, '1b-home'); anna.click('#need2'); anna.click('#paper2'); anna.click('#dopaper'); anna.wait_for_selector('#papertext'); paper = anna.inner_text('#papertext'); ok(paper.startswith('artichat1|anna@mail.example|'), 'a paper device'); shot(anna, '2-paper'); anna.click('#kept')
+        new(bob, 'bob@mail.example', 'Bob')
+        anna.click('#plus'); anna.fill('#who', 'bob@mail.example'); shot(anna, '3-new'); anna.click('#find'); anna.wait_for_selector('#text'); anna.fill('#text', 'Hej Bob! <b>God jul</b>'); anna.press('#text', 'Enter')
+        bob.click('.item'); bob.wait_for_selector('#yes'); bob.wait_for_selector('#known.good'); ok('has checked' in bob.inner_text('#known'), 'a request, and the directory confirms the address'); shot(bob, '4-request'); bob.click('#yes'); bob.wait_for_selector('.m'); ok('<b>God jul</b>' in bob.inner_text('.m'), 'the message, with HTML shown as text')
+        bob.fill('#text', 'God jul, Anna'); bob.click('#send'); anna.wait_for_selector('.m:not(.me)'); ok(True, 'the answer'); anna.wait_for_selector('.m.me >> text=sent')
+        anna.click('#about'); shot(anna, '5-about'); anna.click('#advabout'); anna.click('#chkstart'); d = anna.inner_text('#chkd'); shot(anna, '5-verify'); anna.click('dialog >> text=Close'); bob.fill('#chk', d); shot(bob, '6-digits'); bob.press('#chk', 'Enter'); anna.wait_for_selector('.top .good >> text=4 digits'); bob.wait_for_selector('.top .good >> text=4 digits'); ok(True, 'both verified with 4 digits')
+        with anna.expect_file_chooser() as fc: anna.click('#attach')
+        import base64; fc.value.set_files([{'name': 'dot.png', 'mimeType': 'image/png', 'buffer': base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')}]); anna.click('#sendfile'); bob.wait_for_selector('img.pic'); ok(True, 'a picture')
+        big = os.urandom(3_000_000)
+        with anna.expect_file_chooser() as fc: anna.click('#attach')
+        fc.value.set_files([{'name': 'big.bin', 'mimeType': 'application/octet-stream', 'buffer': big}]); anna.click('#sendfile'); bob.wait_for_selector('#msgs >> text=big.bin')
+        with bob.expect_download() as dl: bob.click('#msgs button:has-text("big.bin")')
+        ok(open(dl.value.path(), 'rb').read() == big, 'a file of 3 MB comes whole')
+        lap = person(); anna.click('#me'); anna.click('#adddev'); d = anna.inner_text('#devdigits'); shot(anna, '7-device'); lap.click('#link'); lap.fill('#name', 'anna@mail.example'); lap.fill('#digits', d); lap.click('button[type=submit]'); anna.click('#devyes'); lap.wait_for_selector('.item'); lap.click('.item'); lap.wait_for_selector('.m'); ok(lap.locator('.m').count() >= 3, 'a second device, with the history'); anna.wait_for_selector('text=is added'); anna.click('dialog >> text=Close')
+        srv[PA].terminate(); srv[PA].wait(); lap.fill('#text', 'one server is down'); lap.press('#text', 'Enter'); bob.wait_for_selector('#msgs >> text=one server is down'); lap.wait_for_selector('.bar:has-text("does not answer")'); shot(lap, '8-down'); ok(True, 'the chat goes on with one server stopped')
+        srv[PA] = ready(up(PA)); lap.wait_for_selector('.bar:has-text("does not answer")', state='detached', timeout=40000); lap.wait_for_selector('.m.me >> nth=-1 >> text=sent', timeout=40000); ok(True, 'and the server gets what it missed')
+        lap.reload(); lap.wait_for_selector('.item'); lap.click('.item'); lap.wait_for_selector('.m'); ok('one server is down' in lap.inner_text('#msgs'), 'after a reload')
+        two = lap.context.new_page(); two.goto(A + '/chat.html'); two.wait_for_selector('text=open in another tab'); ok(True, 'a second tab waits'); lap.goto('about:blank'); two.wait_for_selector('.item'); ok(True, 'and goes on when the first is closed'); two.close(); lap.goto(A + '/chat.html'); lap.wait_for_selector('.item')
+        anna.click('#me'); shot(anna, '9-me'); row = anna.locator('.dev', has=anna.locator('button:has-text("Block")')).first; ids = anna.locator('.dev').all_inner_texts(); anna.locator('.dev:not(:has-text("Paper")):not(:has-text("this one")) button').first.click(); anna.click('text=Block for good?'); anna.wait_for_selector('.dev:not(:has(button)):has-text("blocked")'); lap.wait_for_selector('text=was blocked by another'); ok(True, 'the second device is blocked and has erased itself'); anna.click('dialog >> text=Close')
+        re2 = person(); re2.click('#paper'); re2.fill('#ptext', paper); re2.click('button[type=submit]'); re2.wait_for_selector('dialog >> text=Welcome back'); re2.click('#tome'); ok(re2.locator('.dev').count() > 1, 'who comes back is led to the lost device'); re2.click('dialog >> text=Close'); re2.wait_for_selector('.item'); re2.click('.item'); re2.wait_for_selector('.m'); ok('one server is down' in re2.inner_text('#msgs'), 'the paper device brings it all back')
+        cia = person(); new(cia, 'cia@mail.example', 'Cia'); anna.click('#plus'); anna.fill('#who', 'cia@mail.example'); anna.click('#find'); anna.wait_for_selector('h2:has-text("Cia")'); anna.click('#plus'); anna.click('summary:has-text("A group")'); anna.fill('#gname', 'Julafton'); [x.check() for x in anna.locator('dialog input[type=checkbox]').all()]; anna.click('#gmake'); anna.wait_for_selector('h2:has-text("Julafton")'); anna.fill('#text', 'Hej alla'); anna.press('#text', 'Enter')
+        cia.wait_for_selector('.item'); time.sleep(3); ok(cia.locator('.item').count() == 1 and not cia.locator('.item:has-text("Julafton")').count(), 'a group from somebody she has not said yes to is not shown'); cia.click('.item'); cia.wait_for_selector('#known.good'); q = cia.locator('#yes').bounding_box(); cia.mouse.move(q['x'] + 9, q['y'] + 9); cia.mouse.down(); anna.click('.item:has-text("Cia"):not(:has-text("Julafton"))'); anna.wait_for_selector('h2:has-text("Cia")'); anna.fill('#text', 'mitt i klicket'); anna.press('#text', 'Enter'); time.sleep(1.5); cia.mouse.up(); cia.wait_for_selector('.m >> text=mitt i klicket'); cia.click('.item:has-text("Julafton")'); anna.click('.item:has-text("Julafton")'); anna.wait_for_selector('h2:has-text("Julafton")'); 
+        cia.wait_for_selector('.m >> text=Hej alla'); cia.fill('#text', 'Hej från Cia'); cia.press('#text', 'Enter'); anna.wait_for_selector('.m >> text=Hej från Cia'); bob.click('.back'); bob.wait_for_selector('.item:has-text("Julafton")'); ok(True, 'a group of three'); shot(anna, '10-group'); shot(bob, '11-list')
+        # Bob has lost every device and kept nothing: the last way back, and what a friend who knew the old Bob is told
+        bob2 = person(390, 780); bob2.click('#new'); bob2.fill('#name', 'bob@mail.example'); bob2.fill('#display', 'Bob'); bob2.click('button[type=submit]'); bob2.wait_for_selector('text=do not come back'); ok('paper device' in bob2.inner_text('body') and 'start again' in bob2.inner_text('button[type=submit]'), 'an address in use: the better ways back first, then to start again')
+        bob2.click('button[type=submit]'); bob2.wait_for_selector('text=the code is'); bob2.fill('#mailcode', re.search(r'code is (\d{8})', bob2.inner_text('dialog')).group(1)); bob2.click('#mailok'); bob2.wait_for_selector('dialog', state='hidden'); ok(bob2.locator('.item').count() == 0, 'he starts again, with nothing')
+        bob2.click('#plus'); bob2.fill('#who', 'anna@mail.example'); bob2.click('#find'); bob2.wait_for_selector('#text'); bob2.fill('#text', 'Ny telefon'); bob2.press('#text', 'Enter'); anna.click('.item:has-text("Wants to talk")'); anna.wait_for_selector('#yes'); time.sleep(1); w = anna.locator('.hot:has-text("another key")'); shot(anna, '12-again')
+        ok(w.count() == 1 and 'another channel' in w.inner_text() and 'asked them' in anna.inner_text('#yes') and not anna.locator('#known.good').count(), 'his friend is warned: same address, another key'); ok(anna.locator('.item:has-text("Bob")').count() == 2, 'and the old conversation is left alone')
+        anna.click('#yes'); anna.wait_for_selector('.m >> text=Ny telefon'); w = anna.locator('#msgs').locator('xpath=../..').inner_text(); ok(', confirmed' in w and '4 digits' not in w, 'accepted, but the 4 digits of the old one do not count for the new')
+        ok(not errs, 'no errors in the pages: ' + '; '.join(errs)[:300]); b.close()
+    print(n, 'ok,', eng)
+finally:
+    for x in srv.values(): x.kill()
