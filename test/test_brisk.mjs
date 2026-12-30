@@ -1,0 +1,6 @@
+// The servers are asked every two seconds only while time is counted. An invitation to somebody whose servers are gone waits for days, and nobody is asked all that time.
+import { world, group, mk, know, sleep, tester } from './groups.mjs'; const T = tester(), w = world(), { l: [a, b], cid } = await group(w, ['anna', 'bob', 'eve']); await sleep(1500);
+let polls = 0, no = true; const net = a.net.bind(a); a.net = async (u, op, body, o) => { if (op === 'poll') polls++; return net(u, op, body, o); }; a.pollMs = 25_000; for (const u of a.servers()) a.kick(u); await sleep(500);
+const put = a.net; a.net = async (u, op, body, o) => { if (op === 'ticket' && no) throw Object.assign(new Error('gone'), { code: 'net' }); return put(u, op, body, o); };
+const d = await mk(w, 'dan'); know(a, d); know(d, a); await a.setMembers(cid, [...a.S.convs[cid].gens.at(-1).head.members, d.outer.iid]); await sleep(1000); a.count();
+const c = a.S.convs[cid]; T.ok(a.waiting(c), 'the invitation waits'); polls = 0; await sleep(6000); T.ok(polls >= 4, 'asked often at first: ' + polls); await sleep(18_000); T.ok(c.heldMs >= 20_000, 'the time has run: ' + Math.round(c.heldMs)); await sleep(2500); polls = 0; await sleep(8000); T.ok(a.waiting(c) && polls <= 2, 'and then no more often than before: ' + polls); w.stop(); T.end();

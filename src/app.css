@@ -1,8 +1,8 @@
 /* Arti Berg's look (src/brand/README.md): night, one coral detail on each screen, peach and haze as calm surfaces, Lexend. */
 @font-face{font-family:Lexend;src:url(__FONT__) format("woff2");font-weight:400 700;font-display:block}
 :root{color-scheme:light dark;--brand:#f6502c;--night:#14213d;
---bg:#fff;--field:#fff;--well:#eef2f7;--tile:rgba(255,255,255,.6);--card:#fff;--ink:#14213d;--mute:#56637a;--line:#d5dbe5;--edge:#8390a6;--calm:#ffede6;--on:#eef2f7;--me:#ffede6;--meink:#14213d;--memute:#5a5f74;--them:#eef2f7;--up:none;--accent:#14213d;--accentink:#fff;--accenthot:#22325a;--hot:#c93a1c;--ok:#1d7a46;--focus:#2f6fe0}
-@media(prefers-color-scheme:dark){:root{--bg:#0e1628;--field:#0a101e;--well:#1a2847;--tile:rgba(255,255,255,.13);--card:#14213d;--ink:#eef2f7;--mute:#a9b5c9;--line:#2a3a5c;--edge:#7182a3;--calm:#1d2c4e;--on:#1d2c4e;--me:#33508c;--meink:#fff;--memute:#cbd6ec;--them:#1a2847;--accent:#fff;--accentink:#14213d;--accenthot:#d5dbe5;--hot:#ff8f73;--ok:#6fd09a;--focus:#8fb4ff}}
+--bg:#fff;--field:#fff;--well:#eef2f7;--tile:rgba(255,255,255,.6);--group:#15181e;--groupedge:transparent;--card:#fff;--ink:#14213d;--mute:#56637a;--line:#d5dbe5;--edge:#8390a6;--calm:#ffede6;--on:#eef2f7;--me:#ffede6;--meink:#14213d;--memute:#5a5f74;--them:#eef2f7;--up:none;--accent:#14213d;--accentink:#fff;--accenthot:#22325a;--hot:#c93a1c;--ok:#1d7a46;--focus:#2f6fe0}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1628;--field:#0a101e;--well:#1a2847;--tile:rgba(255,255,255,.13);--group:#05070c;--groupedge:#46587f;--card:#14213d;--ink:#eef2f7;--mute:#a9b5c9;--line:#2a3a5c;--edge:#7182a3;--calm:#1d2c4e;--on:#1d2c4e;--me:#33508c;--meink:#fff;--memute:#cbd6ec;--them:#1a2847;--accent:#fff;--accentink:#14213d;--accenthot:#d5dbe5;--hot:#ff8f73;--ok:#6fd09a;--focus:#8fb4ff}}
 *{box-sizing:border-box}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -56,7 +56,7 @@ details[open]>summary{margin-bottom:.4rem}
 .two{display:grid;grid-template-columns:24rem minmax(0,1fr);height:100%}
 .side{display:flex;flex-direction:column;min-height:0;background:var(--bg);color:var(--ink)}
 /* the night surfaces, in light and dark: the side of a wide screen, the bars of a phone. The names take other values there, so all that stands on them follows. */
-@media(min-width:44.01rem){.side{--bg:var(--night);--ink:#fff;--mute:#aebad0;--line:#2f4068;--edge:#5d6f96;--on:#2a3c64;--calm:#2a3c64;--accent:#fff;--accentink:#14213d;--accenthot:#d5dbe5;--hot:#ff9b82;--ok:#7bdca8;--focus:#8fb4ff}}
+@media(min-width:44.01rem){.side{--bg:var(--night);--group:#05070c;--groupedge:#46587f;--ink:#fff;--mute:#aebad0;--line:#2f4068;--edge:#5d6f96;--on:#2a3c64;--calm:#2a3c64;--accent:#fff;--accentink:#14213d;--accenthot:#d5dbe5;--hot:#ff9b82;--ok:#7bdca8;--focus:#8fb4ff}}
 @media(max-width:44rem){.top{--bg:var(--night);--ink:#fff;--mute:#aebad0;--line:var(--night);--edge:#5d6f96;--on:#2a3c64;--accent:#fff;--accentink:#14213d;--hot:#ff9b82;--ok:#7bdca8;--focus:#8fb4ff}}
 
 .top{display:flex;align-items:center;gap:.7rem;padding:max(.7rem,env(safe-area-inset-top)) 1rem .7rem;min-height:4.25rem;background:var(--bg);color:var(--ink)}
@@ -80,15 +80,16 @@ details[open]>summary{margin-bottom:.4rem}
 .item .who{flex:1;min-width:0}
 .item b{display:flex;justify-content:space-between;gap:.5rem;align-items:baseline}
 .item b>span:first-child{font-weight:600}
-.item b .small{font-weight:400}
+.item b .small{flex:none;font-weight:400}
 /* a bell with a line through it: no notifications from this chat */
 .item b .hush{flex:none;align-self:center;margin-right:auto;color:var(--mute);line-height:0}.item b .hush svg{width:1rem;height:1rem}
 .item span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item .sub{display:flex;align-items:center;gap:.5rem}
 .item .sub>.small{flex:1;font-size:.875rem}
 .item.new .sub>.small{color:var(--ink);font-weight:500}
-.face{flex:none;width:2.9rem;height:2.9rem;border-radius:50%;display:grid;place-items:center;font:600 1.15rem/1 Lexend,system-ui,sans-serif;background:hsl(var(--h) 45% 86%);color:hsl(var(--h) 60% 22%)}
-.top .face{width:2.5rem;height:2.5rem;font-size:1rem}
+.face{--s:2.9rem;flex:none;width:calc(var(--s)*.414);height:var(--s);border-radius:calc(var(--s)*.125);display:grid;place-items:center;font:600 calc(var(--s)*.29)/1 Lexend,system-ui,sans-serif;background:hsl(var(--h) 45% 86%);color:hsl(var(--h) 60% 22%)}
+.face.group{align-content:center;gap:calc(var(--s)*.06);font-size:calc(var(--s)*.262);background:var(--group);color:#fff;box-shadow:inset 0 0 0 1px var(--groupedge)}.face.many{font-size:calc(var(--s)*.2)}.face.group svg{width:calc(var(--s)*.26);height:calc(var(--s)*.26)}
+.top .face{--s:2.5rem}
 .n{background:var(--brand);color:var(--night);border-radius:1rem;min-width:1.4rem;text-align:center;padding:.05rem .4rem;font-size:.8125rem;font-weight:600;font-style:normal;align-self:center}
 .talk{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--field)}
 .talk.drop{position:relative}.talk.drop::after{content:'Drop the file here';position:absolute;inset:.7rem;display:grid;place-items:center;border:2px dashed var(--brand);border-radius:18px;background:var(--bg);opacity:.93;color:var(--ink);font-size:1.15rem;font-weight:500;pointer-events:none;z-index:5}
@@ -125,7 +126,7 @@ details[open]>summary{margin-bottom:.4rem}
 .empty{margin:auto;text-align:center;color:var(--mute);padding:2rem;max-width:26rem}
 .ask .block{margin-top:.6rem}
 .ask h2{font-size:1.375rem;color:var(--ink)}
-.ask .face{width:4.5rem;height:4.5rem;font-size:1.8rem;margin:0 auto 1rem}
+.ask .face{--s:4.5rem;margin:0 auto 1rem}
 .talk>.empty .ring{margin:0 auto 1rem}
 /* notices */
 .bar{padding:.7rem 1rem;border-bottom:1px solid var(--line);background:var(--bg)}
@@ -160,7 +161,7 @@ dialog h2:not(:first-child){font-size:1rem;margin-top:1.6rem}
 /* searched, and nobody left in it */
 .sheet .part:not(:has(>:not([hidden]))),.sheet h3:not(:has(+.part>:not([hidden]))){display:none}
 .sheet .dev{border-bottom:0;min-height:3.75rem;gap:.8rem}.sheet .grow{font-weight:500}.sheet .grow .small{font-weight:400}
-.sheet .face{width:2.4rem;height:2.4rem;font-size:1rem}
+.sheet .face{--s:2.4rem}
 .sheet .part button.q{background:var(--card);border-color:transparent;font-size:.9375rem;padding:.4rem .9rem}
 .sheet .part>.block,.sheet .part>#blockone{padding:.3rem 0}
 .sheet #leave,.sheet #blockone>button:only-child{display:block;width:100%;text-align:left;background:transparent;padding:.4rem 0;font-size:1rem}.sheet #leave{color:var(--hot)}
@@ -234,7 +235,7 @@ dialog{margin:calc(var(--y,0px) + max(.75rem,env(safe-area-inset-top))) auto aut
 .self{display:flex;gap:.9rem;align-items:center;margin:.8rem 0 1rem}
 .self b,.self .small{display:block;overflow-wrap:anywhere}
 .self b{font-weight:600;font-size:1.125rem}
-.self .face{width:3.4rem;height:3.4rem;font-size:1.35rem}
+.self .face{--s:3.4rem}
 p.need{margin:1rem 0;font-size:.9375rem}
 #wrongmail,#maillater{padding-left:0}
 .one{white-space:nowrap}
@@ -285,3 +286,4 @@ dialog.whole>h2{font-size:1.75rem;letter-spacing:-.025em}
 .who button:focus-visible{outline:none}
 .who button:focus-visible::after{outline:3px solid var(--focus);outline-offset:-2px}
 #notsent{margin:0;padding:.5rem 1rem 0}#notsent:empty{display:none}
+.talk>.note{padding-left:1rem;padding-right:1rem}.talk>.note:empty{display:none}

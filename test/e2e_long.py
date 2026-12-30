@@ -57,7 +57,7 @@ try:
         flat = lambda t: t.replace('\u2068', '').replace('\u2069', ''); head = lambda q: flat(q.inner_text('#talk .top'))
         def group(q, name): q.click('.back'); q.click('#plus'); q.click('summary:has-text("Start a group")'); q.fill('#gname', name); q.check('dialog input[type=checkbox]'); q.click('#gmake'); q.wait_for_selector('#text'); say(q, 'in ' + name)
         for name, shown in (('bob@mail.example', 'Eve'), ('Bob b\uff20ob.example', 'Eve'), ('Lunch @ noon', 'Lunch @ noon')):
-            group(eve, name); anna.click('.back'); anna.wait_for_selector('.item.new'); row = flat(anna.inner_text('.item.new b, .item.new .grow')); anna.click('.item.new'); anna.wait_for_selector('.m'); h = head(anna); shot(anna, '2-' + shown[:3]); ok('eve@mail.example' in h and shown in h and 'bob' not in h.lower() and 'bob@' not in row and anna.inner_text('#talk .top .face').strip() == shown[0], f'a group of two with the title {name}: the head says {shown}, and whose address', [h, row])
+            group(eve, name); anna.click('.back'); anna.wait_for_selector('.item.new'); row = flat(anna.inner_text('.item.new b, .item.new .grow')); anna.click('.item.new'); anna.wait_for_selector('.m'); h = head(anna); shot(anna, '2-' + shown[:3]); ok('eve@mail.example' in h and shown in h and 'bob' not in h.lower() and 'bob@' not in row and anna.inner_text('#talk .top .face').strip() == '2', f'a group of two with the title {name}: the head says {shown}, and whose address; its mark is the number', [h, row, anna.inner_text('#talk .top .face')])
         ok(not errs, 'no error in the page', errs)
 finally:
     for x in srv.values(): x.send_signal(signal.SIGTERM)

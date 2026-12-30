@@ -1,0 +1,7 @@
+// A half-written text is stored soon, also where storing is slow: everything else waits longer there (ten times what the last store took, five seconds at most), and what is not stored is gone when the page is loaded again.
+import { world, group, sleep, tester } from './groups.mjs'; const T = tester(), w = world(), { l: [a], cid } = await group(w, ['anna', 'bob', 'eve']); await sleep(1500);
+const n = (f) => new Promise((ok) => { const t = performance.now(), was = a.save1.bind(a); a.save1 = async () => { a.save1 = was; await was(); ok(Math.round(performance.now() - t)); }; f(); });
+for (const c of [a]) { c.stop(); await sleep(300); clearTimeout(c.saveT); c.saveT = null; }
+a.saveMs = 1000; const late = await n(() => a.later(cid)); T.ok(late > 4500 && late < 6500, 'on a slow device what comes waits its turn: ' + late);
+a.saveMs = 1000; const soon = await n(() => a.draft(cid, 'half a tho')); T.ok(soon < 1200, 'a half-written text does not: ' + soon); a.saveMs = 1000; const both = await n(() => { a.later(cid); setTimeout(() => a.draft(cid, 'half a thought'), 100); }); T.ok(both < 1400, 'nor behind something that waits: ' + both);
+a.saveMs = 1000; let k = 0; const was = a.save1.bind(a); a.save1 = () => { k++; return was(); }; for (let i = 0; i < 20; i++) { a.later(cid); await sleep(20); } await sleep(1000); T.ok(k === 0, 'and the rest is not stored oftener for that'); clearTimeout(a.saveT); w.stop(); T.end();
