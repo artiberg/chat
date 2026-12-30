@@ -1,9 +1,9 @@
 // Ringing a phone (SPEC 11): the server's part. An empty Web Push to the browser maker's service when a message has come that the device has not read here.
 // The push has no content. The device has signed its passes (VAPID) itself: the server has no key for this, and shares none with another server.
 import { createPublicKey, verify } from 'node:crypto';
-import { need } from './server.mjs';
+import { need, wideOf } from './server.mjs';
 import { b64u, unb64u } from './prims.mjs';
-const DAY = 86400_000, LIM = { subs: 5000, strangers: 1000, net: 40, same: 3, boxes: 2000, days: 62, gap: 60_000, late: 2 * 60_000, lates: 5000, hold: 40_000, near: 35_000 };
+const DAY = 86400_000, LIM = { subs: 5000, strangers: 1000, net: 40, wide: 100, same: 3, boxes: 2000, days: 62, gap: 60_000, late: 2 * 60_000, lates: 5000, hold: 40_000, near: 35_000 };
 /** Only the services that browsers use: a device must not be able to make a server call any address it likes. */
 // (jmt17.google.com: what the test versions of Chrome are given)
 const HOSTS = /^([a-z0-9-]+\.push\.apple\.com|fcm\.googleapis\.com|jmt17\.google\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)$/;
@@ -41,7 +41,7 @@ export class Rings {
     const l = b.boxes.map((x) => { need(!x.self, 'bad box'); return [this.s.where({ ...x, token: b.token }), Math.min(120_000, x.wait || 0), x.once || x.inbox ? 1 : 0]; }); this.s.room(ip, l.length * 100);
     const had = new Set(this.s.sql('SELECT addr FROM subbox WHERE id=?').all(id).map((r) => r.addr)), n = (w, ...a) => this.s.sql('SELECT count(*) AS n FROM subs' + w).get(...a).n; need(!b.add || new Set([...had, ...l.map((x) => x[0])]).size <= 2 * LIM.boxes, 'bad list');
     const gone = (b.drop || []).filter((x) => !x.self && !x.inbox).map((x) => this.s.where(x));          // what is not to ring any more on a device that sleeps: another of them says so
-    if (!old && !t) { need(l.length, 'no box is named'); const net = this.s.from(ip), day = this.s.today(); if (this.netDay !== day) { this.netDay = day; this.nets = new Map(); } const m = this.nets.get(net) || 0; need(m < LIM.net, 'too many from here today', 'slow'); this.nets.set(net, m + 1); }
+    if (!old && !t) { need(l.length, 'no box is named'); const wide = wideOf(ip), from = [[this.s.from(ip), LIM.net], ...(wide ? [[wide, LIM.wide]] : [])], day = this.s.today(); if (this.netDay !== day) { this.netDay = day; this.nets = new Map(); } need(from.every(([k, most]) => (this.nets.get(k) || 0) < most), 'too many from here today', 'slow'); for (const [k] of from) this.nets.set(k, (this.nets.get(k) || 0) + 1); }
     if (b.passes && !t) need(passOk(b.passes[0], b.url, b.key, this.s.url), 'the first pass is not signed with this key, for this server');
     if (!old) { need(n('') < LIM.subs && (t || n(' WHERE iid IS NULL') < LIM.strangers), 'the server is full', 'full'); need(t || n(' WHERE url=? AND key=? AND iid IS NULL AND gone IS NULL', b.url, key) < LIM.same, 'three for this subscription already', 'full'); }          // the new one is refused and no old one ends. Every server that rings a device knows its address, but only the device can sign for its key: so nobody else takes its three places, and an address with another key is refused by the push service
     this.s.tx(() => {

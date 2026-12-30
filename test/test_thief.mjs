@@ -1,4 +1,4 @@
-// A thief with the paper line, honest servers (written by a fresh reader, 26 December 2026). node test_thief.mjs [CASE ...]. Not mended, and here to be seen by name only: comeback.
+// A thief with the paper line, honest servers. node test_thief.mjs [CASE ...]. Not mended, and here to be seen by name only: comeback.
 import { World, until, sleep, call } from './world.mjs';
 import * as M from '../src/proto.mjs'; import * as P from '../src/prims.mjs';
 import { cleanName } from '../src/names.mjs';

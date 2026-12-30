@@ -1,0 +1,6 @@
+// No name twice in a class: the later one takes the place of the earlier, without a word. (Once everybody was asked to create an identity again, once no text was deleted any more.) node test_twice.mjs
+import { build } from 'esbuild'; import { readdirSync } from 'node:fs'; import { tester } from './world.mjs';
+const T = tester(), root = new URL('..', import.meta.url).pathname, look = async (o) => (await build({ bundle: false, write: false, logLevel: 'silent', ...o })).warnings.filter((w) => /^duplicate-(class-member|object-key|case)$/.test(w.id)).map((w) => `${w.location?.file}:${w.location?.line} ${w.text}`);
+const files = [root, root + 'src/', root + 'server/', root + 'tools/'].flatMap((d) => { try { return readdirSync(d).filter((f) => f.endsWith('.mjs')).map((f) => d + f); } catch { return []; } });
+T.ok((await look({ stdin: { contents: 'export class A { over() {} out() {} over() {} }', sourcefile: 'x.mjs' } })).length === 1, 'the test sees one that is there twice'); T.ok(files.some((f) => f.endsWith('src/client.mjs')) && files.some((f) => f.endsWith('src/app.mjs')), `${files.length} files are read`);
+for (const f of files) { const l = await look({ entryPoints: [f] }); if (l.length) T.ok(false, l.join('; ')); } T.ok(true, 'all of them'); T.end();

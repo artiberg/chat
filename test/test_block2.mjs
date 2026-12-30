@@ -17,6 +17,12 @@ const mark = (cid, body) => { const c = eve.S.convs[cid], g = eve.current(c), t 
 
 w.stop();
 });
+await T.test('what I wrote to her, that had not left when I blocked her', async () => {
+  const { w, mk, know } = setup(), anna = await mk('anna'), eve = await mk('eve'); await know(anna, eve); await know(eve, anna); const cid = eve.newConv([id(anna)], ''); await until(() => anna.list().find((x) => x.cid === cid)?.ready, 'open'); anna.send(cid, 'text', 'before'); await until(() => texts(eve, cid).includes('before'), 'before');
+  const net = anna.net; let down = true; anna.net = async (u, op, b, ...z) => { if (down && op === 'append' && b.rh) throw Object.assign(new Error('no answer'), { code: 'net' }); return net.call(anna, u, op, b, ...z); };
+  anna.send(cid, 'text', 'forgive me'); await sleep(300); anna.shun(id(eve), true); await sleep(300); down = false; anna.wake(); await sleep(3000); T.ok(!texts(eve, cid).includes('forgive me'), 'blocked: it does not go');
+  anna.shun(id(eve), false); anna.wake(); await until(() => texts(eve, cid).includes('forgive me'), 'x', 9000).catch(() => {}); T.ok(texts(eve, cid).includes('forgive me'), 'let in again: it goes'); w.stop();
+});
 await T.test('the limit of twenty holds for those too', async () => {
 const { w, mk, know } = setup(), anna = await mk('anna'), eve = await mk('eve'), carl = await mk('carl'); for (const [a, b] of [[anna, eve], [eve, anna], [eve, carl], [anna, carl], [carl, anna], [carl, eve]]) await know(a, b);
 const mark = (cid, body) => { const c = eve.S.convs[cid], g = eve.current(c), t = Date.now(), m = M.makeMsg(eve.me, eve.cap(c, g), { cid: P.unb64u(cid), g: g.g, t, after: [P.randomBytes(32)], times: [t - 12 * 86400_000], kind: 'text', body }); eve.post(g.key, m.blob, true, false); };

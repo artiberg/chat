@@ -1,4 +1,4 @@
-// What lies beside the way that a message goes: found by a reader of 0.10 who compared it with the version before. node test_sides.mjs
+// What lies beside the way that a message goes: compared with the version before 0.10. node test_sides.mjs
 import { World, until, sleep, tester, texts } from './world.mjs'; import * as P from '../src/prims.mjs'; import * as M from '../src/proto.mjs'; const T = tester();
 await T.test("somebody who is taken out, with the help of the group's server: who stays hears of it through a server of their own", async () => {
   const [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i), w = new World(); w.add(A); w.add(B);

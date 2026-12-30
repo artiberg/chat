@@ -109,7 +109,7 @@ The proof goes to whoever asks as that device, the word and the identity's keys 
 - What is bytes by nature travels as bytes, beside the JSON and not in it.
 - `after` names what the writer had seen, with the time: so a server that drops messages is seen, and an old message is not taken for a missing one.
 - The mark "came after they were taken out" goes by the order in the box at each server, not by the writer's clock. A mark that comes late, or not at all while a server is gone, is better than a wrong one.
-- What has not gone out yet follows the group (P 9.7). What Bob writes on a train is not read by Eve, who was taken out meanwhile. It is read by somebody who has come in meanwhile.
+- What has not gone out yet follows the group (P 9.7). What Bob writes on a train is not read by Eve, who was taken out meanwhile. It is read by somebody who has come in meanwhile. But not when it was written to one person, in a chat of two without a title, and that person has put others in: then it stays here, and is shown as not sent.
 
 ### 5.4 Files (P 9.11)
 A file goes to one server first, chosen at random, so that both get their part of the work.

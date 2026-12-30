@@ -1,0 +1,9 @@
+// yes; the list of two is read; [no, yes again]; then a third is put in before she has written: is she asked, and does her text stay? node test_yesagain.mjs
+import { World, mk, gen, A, B } from './groups.mjs'; import { until, sleep, texts } from './world.mjs';
+let bad = 0; for (const again of [false, true]) { const w = new World(); w.asks = true; for (const u of [A, B]) w.add(u); const [mal, anna, zoe] = [await mk(w, 'mal'), await mk(w, 'anna'), await mk(w, 'zoe')]; for (const x of [anna, zoe]) mal.putCard(x.cardBytes);
+  await until(() => anna.homeRead(), 'read'); const cid = mal.newConv([anna.outer.iid], ''); await until(() => anna.list().some((y) => y.cid === cid), 'asked'); anna.accept(cid, true); await until(() => gen(anna, cid)?.head, 'two'); await sleep(500);
+  const v0 = JSON.stringify(anna.S.self['accept/' + cid].v); if (again) { anna.accept(cid, false); await sleep(500); anna.accept(cid, true); await sleep(500); } const v1 = JSON.stringify(anna.S.self['accept/' + cid].v);
+  await mal.setMembers(cid, [mal, anna, zoe].map((x) => x.outer.iid)); await until(() => zoe.list().some((y) => y.cid === cid), 'zoe asked', 15000); zoe.accept(cid, true); await until(() => gen(anna, cid)?.head.members.length === 3 && gen(zoe, cid)?.head, 'three', 15000); await sleep(300);
+  const wider = anna.list().find((y) => y.cid === cid)?.wider; let err = ''; try { anna.send(cid, 'text', 'only for Mal'); } catch (e) { err = e.message; } await sleep(2500);
+  const good = !texts(zoe, cid).includes('only for Mal') && wider && !!err; if (!good) bad++; console.log(good ? 'ok  ' : 'FAIL', again ? 'yes, no, yes' : 'yes         ', '| first', v0, 'last', v1, '| asked once more:', wider, '| send:', err || 'accepted', '| Zoe has it:', texts(zoe, cid).includes('only for Mal')); w.stop(); }
+process.exit(bad ? 1 : 0);

@@ -1,4 +1,4 @@
-// Linking with 8 digits against a home server that is not honest: how many guesses does each side give away? (Found by a reader of the protocol description, 27 December 2026.)
+// Linking with 8 digits against a home server that is not honest: how many guesses does each side give away?
 import { World, until, tester, sleep } from './world.mjs'; import * as M from '../src/proto.mjs'; import * as P from '../src/prims.mjs'; import * as C from '../src/cpace.mjs';
 const T = tester(), A = 'http://127.0.0.1:8096', B = 'http://127.0.0.1:8097', S = [A, B], { b64u, unb64u, lp, eq, H, kdf } = P, te = (s) => new TextEncoder().encode(s);
 const join = (c, digits, o = {}) => c.linkJoin({ name: 'anna@ex.se', digits, servers: [A], label: 'New', ...o });

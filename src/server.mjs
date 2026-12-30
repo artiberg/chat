@@ -13,7 +13,7 @@ const { b64u, unb64u, H, lp, eq, hex } = P;
 /** What each blob counts beside its bytes, in how much one answer holds: else somebody lays so many small ones in a box that nobody can read the answer (wire.mjs, VALUES). */
 /** The form of the database, in the file itself: one of another form is refused at the start, for it would be read and written into the wrong places without a word. */
 const NONE = new Uint8Array(0), FORM = 10, EACH = 200, CHAL = 120_000;
-const DAY = 86400_000, LIM = { inboxN: 500, devs: 64, batch: 1_000_000, slotMs: 600_000, tokenMs: DAY, inboxMs: 400 * DAY, answers: 20, sameNet: 5, netSlots: 20, tries: 10, wait: 3600_000, wrong: 30, again: 2000, boxes: 100_000, boxesAll: 500_000, loose: 10_000, looseAll: 250_000, devRows: 500, dayBytes: 1e9, floor: 2e9 };
+const DAY = 86400_000, LIM = { inboxN: 500, devs: 64, batch: 1_000_000, slotMs: 600_000, tokenMs: DAY, inboxMs: 400 * DAY, answers: 20, sameNet: 5, netSlots: 20, tries: 10, wait: 3600_000, wrong: 30, again: 2000, boxes: 100_000, boxesWide: 200_000, boxesAll: 500_000, loose: 10_000, looseWide: 50_000, looseAll: 250_000, devRows: 500, dayBytes: 1e9, dayWide: 4e9, dayLittle: 1e6, floor: 2e9 };
 export class No extends Error { constructor(code, msg, more) { super(msg); this.code = code; this.more = more; } }
 export const need = (c, msg, code = 'bad') => { if (!c) throw new No(code, msg); };
 /** What somebody has sent, read by f: a card, a key, a name that is none is their mistake, and not a surprise for the log. */
@@ -54,7 +54,7 @@ export class Server {
   from(ip) { return netOf(ip); }
   /** A device with a tag is as unknown as any other to whoever comes without it, and not only in the answer: its id is changed into one that nobody has before anything is looked up, so that the same things are done, and counted, as for
    *  an id that is not here. Else the TIME of the answer told them apart, and the same question can be asked a thousand times. */
-  alias(dev) { const other = b64u(P.mac(this.secret, 'alias', dev)), { n } = this.sql('SELECT count(*) AS n FROM tags WHERE dev=?').get(dev); return n ? other : dev; }
+  alias(dev) { const other = b64u(P.mac(this.secret, 'alias', dev)), { n } = this.sql("SELECT coalesce((SELECT dev FROM tags WHERE dev >= ?1 ORDER BY dev LIMIT 1), '') = ?1 AS n").get(dev); return n ? other : dev; }          // the nearest one, so that a row is read whether it is here or not: a count took 0.3 µs longer for one that is (tools/time-passcode.mjs)
   guard(ip, dev) {
     ip = this.from(ip); const w = this.wrong.get(ip); if (!w) return; if (this.now() - w.at > DAY) { this.wrong.delete(ip); return; }
     // who has opened from there is let in all the same: a web page can make its visitors' browsers ask for three hundred others. 
@@ -62,9 +62,11 @@ export class Server {
   }
   miss(ip, dev) { ip = this.from(ip); if (this.wrong.size > 50_000) this.wrong.clear(); const w = this.wrong.get(ip) || { ids: new Set(), n: 0, at: this.now() }; w.ids.add(dev); w.n++; this.wrong.set(ip, w); }
   hit(ip, dev) { ip = this.from(ip); if (this.known.size > 50_000) this.known.clear(); if (!this.known.has(ip)) this.known.set(ip, new Set()); const s = this.known.get(ip); if (s.size < 1000) s.add(dev); }
-  /** Room: so many bytes a day from one address, and never the last of the disk. */
+  /** Room: so many bytes a day from one address, and from one /48 of IPv6, and never the last of the disk. */
   room(ip, n) {
-    ip = this.from(ip); const t = this.now(), d = Math.floor(t / DAY); if (this.dayNo !== d) { this.dayNo = d; this.day.clear(); } const u = (this.day.get(ip) || 0) + n; need(u <= LIM.dayBytes, 'too much for one day from here', 'full'); this.day.set(ip, u);
+    const wide = wideOf(ip), own = this.from(ip), t = this.now(), d = Math.floor(t / DAY); if (this.dayNo !== d) { this.dayNo = d; this.day.clear(); }
+    const full = !!wide && (this.day.get(wide) || 0) + n > LIM.dayWide, l = [[own, LIM.dayBytes], ...(wide ? [[wide, full ? 2 * LIM.dayWide : LIM.dayWide]] : []), ...(full ? [['little ' + own, LIM.dayLittle]] : [])];          // a /48 can be many customers of one operator: when some have used its day up, each of the others still has a little, enough for texts, counted from then on
+    need(l.every(([k, most]) => (this.day.get(k) || 0) + n <= most), 'too much for one day from here', 'full'); for (const [k] of l) this.day.set(k, (this.day.get(k) || 0) + n);
     if (t - this.disk.at > 60_000 && this.path !== ':memory:') { try { const s = statfsSync(this.path); this.disk = { at: t, ok: s.bavail * s.bsize > LIM.floor }; } catch { this.disk = { at: t, ok: true }; } } need(this.disk.ok, 'the server is full', 'full');
   }
   /** A device has a random name of its own, its TAG, that lies in clear beside its masked key: so the server knows WHICH device somebody tries passcodes for, from however many addresses. Ten wrong ones are free; then there is
@@ -74,7 +76,8 @@ export class Server {
     const gone = !!this.sql('SELECT blocked FROM devs WHERE iid=? AND dev=?').get(t.iid, t.dev)?.blocked, no = (code, msg, more) => (gone ? new No('blocked', 'this device is blocked') : new No(code, msg, more));          // a blocked one is told so, whatever the passcode; the word that proves it only to the right one, and that is counted too: it would show the passcode, and the owner may have it on other devices
     const k = near ? '1' : '', n = t['n' + k], now = this.now(); let at = t['at' + k]; const put = (n, x) => this.sql(`UPDATE tags SET n${k}=?, at${k}=? WHERE iid=? AND tag=?`).run(n, x, t.iid, t.tag);
     if (at > now + 60_000) put(n, at = now);          // the server's clock was ahead: a wait counts from now
-    const till = n < LIM.tries ? 0 : at + Math.min(DAY, LIM.wait * 2 ** Math.min(20, n - LIM.tries)); if (now < till && !(dev === t.dev && sure)) throw no('wait', 'too many wrong passcodes on this device', { left: till - now });
+    // `sure` first: without the identity's signature nothing is compared with the right id during a wait, so the time of the answer cannot tell
+    const till = n < LIM.tries ? 0 : at + Math.min(DAY, LIM.wait * 2 ** Math.min(20, n - LIM.tries)); if (now < till && !(sure && dev === t.dev)) throw no('wait', 'too many wrong passcodes on this device', { left: till - now });
     if (dev !== t.dev) { put(n + 1, now); throw no('nodevice', 'this server does not know the device'); }
   }
   wordOf(d) { return d.word ? { word: d.word, pk: this.sql('SELECT pk FROM ids WHERE iid=?').get(d.iid).pk } : {}; }
@@ -293,8 +296,9 @@ export class Server {
   };
   /** Room for one who waits, from one address and in all. Those without a session, who can be anybody, have at most half of it: they do not keep the others out. -> what is called when it is over */
   seat(ip, many, wait, session) {
-    const loose = session ? 0 : many, net = (loose ? '?' : '') + this.from(ip), here = this.waits.get(net) || 0; if (wait > 0) need(here + many <= (loose ? LIM.loose : LIM.boxes) && this.waiting + many <= LIM.boxesAll && this.loose + loose <= LIM.looseAll, 'too many wait from here', 'slow'); this.waits.set(net, here + many); this.waiting += many; this.loose += loose;
-    return () => { this.waiting -= many; this.loose -= loose; const l = this.waits.get(net) - many; if (l) this.waits.set(net, l); else this.waits.delete(net); };
+    const loose = session ? 0 : many, wide = wideOf(ip), p = loose ? '?' : '', l = [[p + this.from(ip), loose ? LIM.loose : LIM.boxes], ...(wide ? [[p + wide, loose ? LIM.looseWide : LIM.boxesWide]] : [])], add = (n) => { for (const [k] of l) { const x = (this.waits.get(k) || 0) + n; if (x) this.waits.set(k, x); else this.waits.delete(k); } this.waiting += n; this.loose += loose ? n : 0; };
+    if (wait > 0) need(l.every(([k, most]) => (this.waits.get(k) || 0) + many <= most) && this.waiting + many <= LIM.boxesAll && this.loose + loose <= LIM.looseAll, 'too many wait from here', 'slow'); add(many);
+    return () => add(-many);
   }
   async waitFor(b, ip, more) {
     const end = performance.now() + Math.min(25_000, b.wait);          // not by the clock, which may be set back meanwhile
@@ -340,6 +344,8 @@ export function netOf(ip) {
   const s = String(ip).replace(/^::ffff:(?=\d+\.)/i, '').split('%')[0]; if (!s.includes(':')) return s; const [a, b] = s.split('::').map((x) => (x ? x.split(':') : []));          // IPv6: the first four groups, "::" written out; a home has all the rest
   return (b ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a).slice(0, 4).map((x) => parseInt(x, 16) || 0).join(':');
 }
+/** The next step out: the /48 that a provider gives one customer, 65,536 such homes. What is there for everybody is counted by this too, with room for some homes and not for all. null: IPv4, where the address is all we have. */
+export function wideOf(ip) { const n = netOf(ip); return n.includes(':') ? n.split(':').slice(0, 3).join(':') + '/48' : null; }
 export function allowed(name, only) { need(!only?.length || only.some((d) => (d.includes('@') ? name === d : name.endsWith('@' + d))), 'only invited addresses for now', 'only'); }          // a list of addresses, or of domains; the refusal does not say which
 export const onlyEnv = () => (process.env.ARTICHAT_ONLY || '').split(/[\s,]+/).filter(Boolean);
 /** What tells one version of the page from another: the checksums of script and style, which stand in its own security policy. An open page asks with HEAD, and compares with its own. */

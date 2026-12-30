@@ -1,0 +1,9 @@
+// Entries of mine that are not what they should be, and what "awake" says. node test_entries.mjs
+import { world, group, gen, until, sleep, tester } from './groups.mjs'; const T = tester(), id = (c) => c.outer.iid;
+// an entry about a member whose list of leaves is none
+for (const left of [5, null, { a: 1 }, 'x', [7, 'y']]) { const w = world(), { l: [a, b, c], cid } = await group(w, ['anna', 'bob', 'carl']); a.setSelf('mem/' + cid + '/' + id(c), { in: true, left }); let e = ''; try { await a.setMembers(cid, [id(a), id(b)]); } catch (x) { e = x.message; } await until(() => !gen(b, cid).head.members.includes(id(c)), 'out', 6000).catch(() => {}); T.ok(!gen(b, cid).head.members.includes(id(c)), `left: ${JSON.stringify(left)}: Carl can be taken out ${e}`); w.stop(); }
+// "awake" says for my other devices which groups I have read. Not one of which I know that there is a newer list that I cannot read: they would write in the old one for sixty days more on my word
+{ const w = world(), { l: [a, b], cid } = await group(w, ['anna', 'bob', 'eve']), other = a.newConv([id(b)], ''); await until(() => b.S.convs[other] && gen(b, other)?.head, 'the other chat'); b.accept(other, true); await sleep(1500);
+  const say = () => { delete b.S.self.awake; b.awake(); return b.S.self.awake?.v.read || []; }; await until(() => say().includes(cid) && say().includes(other), 'both are read', 9000).catch(() => {}); const both = say(); T.ok(both.includes(cid) && both.includes(other), 'both are read, and Bob says so');
+  const view = b.view, g = gen(b, cid).g; b.view = function (c) { const v = view.call(b, c); return c.cid === cid ? { ...v, next: [...v.next, { g: gen(b, cid).key, t: b.now(), to: g + 1, outs: [] }] } : v; }; const l = say(); T.ok(!l.includes(cid) && l.includes(other), `a newer list of the group is named, and he has no key to it: he says nothing of the group (${l.includes(cid)}), and of the other what is so (${l.includes(other)})`); w.stop(); }
+T.end();

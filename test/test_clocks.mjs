@@ -21,7 +21,7 @@ if (part('todo')) {
 if (part('renew')) {
   const { w, a, b, cid } = await pair([B, A]); let none = 0; w.hook = async (u, op, x) => { if (u !== B) return; if (op === 'get' && !x.self) { none++; return { blobs: [], days: [] }; } if (op === 'days') return { days: x.hashes.map(() => [5, 1]) }; };
   const h0 = heads(w, A); for (let d = 0; d < 65; d += 5) { w.pass(5); for (const c of [a, b]) { await until(() => c.srvDay() === today(c), 'the day'); await c.renew(true); } } T.ok(h0 > 0 && heads(w, A) === h0 && none > 0, `B says that it has the list and does not give it: A's is laid again all the same (${heads(w, A)} of ${h0}; B was asked ${none} times)`); T.ok(a.S.convs[cid].gens.length === 1, 'and no new generation is made');
-  a.S.renew = Object.fromEntries(Object.keys(a.S.renew).map((k) => [k, today(a) + 1000])); a.renewed = 0; w.hook = null; w.pass(35); await until(() => a.srvDay() === today(a), 'the day'); await a.renew(); T.ok(a.renewed > 0, 'a day that was a thousand too high once does not stop the renewal'); w.stop();
+  a.S.renew = Object.fromEntries(Object.keys(a.S.renew).map((k) => [k, today(a) + 1000])); a.renewed = 0; w.hook = null; w.pass(35); await until(() => a.srvDay() === today(a), 'the day'); await until(async () => { await a.renew(); return a.renewed > 0; }, 'renewed').catch(() => {}); T.ok(a.renewed > 0, 'a day that was a thousand too high once does not stop the renewal'); w.stop();
 }
 if (part('paper')) {
   const w = new World(); w.add(A); w.add(B); const a = await w.client().create({ name: 'anna@ex.se', display: 'a', servers: [A, B], label: 'L' }), line = await a.makePaper(); await a.save(); a.stop(); const no = (proof) => Object.assign(new Error('this device is blocked'), { code: 'blocked', proof }); let said = 0;

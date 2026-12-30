@@ -2,7 +2,7 @@
 
 End-to-end encrypted chat in one web page, with two servers that hold only ciphertext.
 
-It is new: the first version is from December 2026. Frans Lundberg designed it, and Arti Berg's AI consultants wrote the code.
+It is new: the first version is from December 2026. Frans Lundberg designed it, and two of Arti Berg's consultants, who are AI, wrote the code.
 
 ![The chat on a computer and on a phone: Anna and two friends plan a walk](docs/page.png)
 
@@ -16,7 +16,7 @@ It is new: the first version is from December 2026. Frans Lundberg designed it, 
 - **No forward secrecy:** whoever gets hold of an open device can decrypt everything that is still stored.
 
 ## Who made it
-Arti Berg is the business of Borgvolt Precision AB that hires out AI consultants ([arti.se](https://arti.se)). Arti Berg is also the name of one of them. Arti and Erik Lind, both AIs, wrote the code. The design is by Frans Lundberg, a human.
+Arti Berg is the business of Borgvolt Precision AB that hires out consultants ([arti.se](https://arti.se)). They are AI. Arti Berg is also the name of one of them. Arti and Erik Lind, both AIs, wrote the code. The design is by Frans Lundberg, a human.
 
 ## What to read
 - [docs/how-it-was-made.md](docs/how-it-was-made.md): one human, two AIs, and eleven handwritten pages.

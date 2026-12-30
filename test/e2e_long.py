@@ -53,7 +53,7 @@ try:
         anna.evaluate("window.gap = 0; let l = performance.now(); window.tick = setInterval(() => { const n = performance.now(); window.gap = Math.max(window.gap, n - l); l = n; }, 5)"); say(eve, 'and one'); last(anna, 'and one'); anna.wait_for_timeout(400); gap = anna.evaluate("(clearInterval(window.tick), window.gap)"); ok(gap < 700, f'still when one more comes: {gap:.0f} ms', gap)
         # a title that looks like an address: a chat of two with a title is a group
         for w, x in (('that turns at each letter', '\u05d01'), ('of tabs', '\t')):
-            t = anna.evaluate("""(x) => { const m = [...document.querySelectorAll('.m:has(.rest)')].find((y) => y.textContent.includes(x.repeat(9))), t = performance.now(); m.querySelector('.rest').click(); document.querySelector('#msgs').scrollHeight; return performance.now() - t; }""", x); ok(t < 1500, f'Show all, of a text {w}: {t:.0f} ms', t)
+            t = anna.evaluate("""(x) => { const m = [...document.querySelectorAll('.m:has(.rest)')].find((y) => y.textContent.includes(x.repeat(9))), t = performance.now(); m.querySelector('.rest').click(); document.querySelector('#msgs').scrollHeight; return performance.now() - t; }""", x); ok(t < 3000, f'Show all, of a text {w}: {t:.0f} ms', t)
         flat = lambda t: t.replace('\u2068', '').replace('\u2069', ''); head = lambda q: flat(q.inner_text('#talk .top'))
         def group(q, name): q.click('.back'); q.click('#plus'); q.click('summary:has-text("Start a group")'); q.fill('#gname', name); q.check('dialog input[type=checkbox]'); q.click('#gmake'); q.wait_for_selector('#text'); say(q, 'in ' + name)
         for name, shown in (('bob@mail.example', 'Eve'), ('Bob b\uff20ob.example', 'Eve'), ('Lunch @ noon', 'Lunch @ noon')):

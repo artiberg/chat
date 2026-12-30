@@ -81,6 +81,8 @@ details[open]>summary{margin-bottom:.4rem}
 .item b{display:flex;justify-content:space-between;gap:.5rem;align-items:baseline}
 .item b>span:first-child{font-weight:600}
 .item b .small{font-weight:400}
+/* a bell with a line through it: no notifications from this chat */
+.item b .hush{flex:none;align-self:center;margin-right:auto;color:var(--mute);line-height:0}.item b .hush svg{width:1rem;height:1rem}
 .item span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item .sub{display:flex;align-items:center;gap:.5rem}
 .item .sub>.small{flex:1;font-size:.875rem}
@@ -137,12 +139,35 @@ dialog h2:not(:first-child){font-size:1rem;margin-top:1.6rem}
 #mailcode{font-size:1.6rem;font-weight:600;letter-spacing:.25em}
 .code{font-family:ui-monospace,Menlo,monospace;font-size:.8125rem;overflow-wrap:anywhere;background:var(--on);border-radius:12px;padding:.7rem .9rem}
 .dev{display:flex;justify-content:space-between;gap:.6rem;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--line);min-height:3.4rem}
+.dev.set{margin-top:.6rem}
 .dev .small{display:block}
 .dev .grow{overflow-wrap:anywhere}
 .dev[hidden]{display:none}
 #dt:focus{outline:0}
 #mfind{margin:.3rem 0 .5rem;width:100%}
 #mnone:empty{display:none}
+.block,#blockone{margin-top:.7rem}
+/* on or off, seen at a glance: the button is as high as a thumb, the switch is drawn in it */
+.switch{flex:none;position:relative;width:3.25rem;height:2.75rem;padding:0;border:0;border-radius:1rem;background:transparent}
+.switch::before{content:'';position:absolute;inset:.375rem 0;border-radius:1rem;background:var(--edge)}
+.switch::after{content:'';position:absolute;top:50%;left:.275rem;width:1.45rem;height:1.45rem;margin-top:-.725rem;border-radius:50%;background:#fff;transition:left .15s}
+.switch[aria-checked=true]::before{background:var(--ok)}.switch[aria-checked=true]::after{left:1.525rem}
+@media(hover:hover){.switch:hover{background:transparent}}
+@media(prefers-reduced-motion:reduce){.switch::after{transition:none}}
+/* the window of a group: its parts are light fields, and the line is only between two rows */
+.sheet .part{background:var(--on);border-radius:16px;padding:.15rem .9rem;margin-top:1rem}
+.sheet .part>.dev,.sheet .part>.block,.sheet .part>#blockone,.sheet .part>.nameit{margin:0}.sheet .part>:not([hidden])~:not([hidden]){border-top:1px solid var(--line)}
+/* searched, and nobody left in it */
+.sheet .part:not(:has(>:not([hidden]))),.sheet h3:not(:has(+.part>:not([hidden]))){display:none}
+.sheet .dev{border-bottom:0;min-height:3.75rem;gap:.8rem}.sheet .grow{font-weight:500}.sheet .grow .small{font-weight:400}
+.sheet .face{width:2.4rem;height:2.4rem;font-size:1rem}
+.sheet .part button.q{background:var(--card);border-color:transparent;font-size:.9375rem;padding:.4rem .9rem}
+.sheet .part>.block,.sheet .part>#blockone{padding:.3rem 0}
+.sheet #leave,.sheet #blockone>button:only-child{display:block;width:100%;text-align:left;background:transparent;padding:.4rem 0;font-size:1rem}.sheet #leave{color:var(--hot)}
+.sheet .part>#blockone:has(p){padding:.8rem 0}
+.sheet .nameit{padding:.8rem 0}.sheet .nameit label{margin-top:0}
+.sheet .under{margin:.55rem .2rem 0}.sheet h3{margin-top:1.5rem}.sheet h3+.part{margin-top:.4rem}
+#putaway{margin:0 1rem 1.5rem}
 .dev+.row{margin-top:1rem}
 img.pic{max-width:100%;max-height:18rem;border-radius:14px;display:block;cursor:pointer}
 /* a picture on the whole screen: night around it, in light and dark */
@@ -165,7 +190,9 @@ img.big{display:block;width:100%;height:100%;object-fit:contain}
 /* a phone: one of the two at a time */
 @media(max-width:44rem){
 .top .back{display:block;flex:none;width:2.75rem;padding:0;border-radius:50%;border-color:transparent;margin:0 -.4rem 0 -.6rem}
-.top .back{padding:0}
+/* back is what a thumb presses most: the whole corner, from the edge of the screen and as high as the row; no circle beside it, that one hits instead (the name and the address open what is about the person) */
+.talk>.top .back{align-self:stretch;width:4.5rem;min-height:4.25rem;padding:env(safe-area-inset-top) 0 0;margin:calc(-1*max(.7rem,env(safe-area-inset-top))) -.3rem -.7rem -1rem;border:0;border-radius:0}.talk>.top .back:focus-visible{outline-offset:-3px}
+.talk>.top .face{display:none}
 dialog{margin:calc(var(--y,0px) + max(.75rem,env(safe-area-inset-top))) auto auto;max-height:calc(var(--h,100dvh) - 1.5rem - env(safe-area-inset-top));overscroll-behavior:contain;padding:1.3rem}
 .two{grid-template-columns:minmax(0,1fr)}
 .two.open .side{display:none}
