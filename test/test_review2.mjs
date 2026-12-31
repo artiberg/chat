@@ -21,7 +21,7 @@ await T.test('3: both servers changed, and the new ones gone before a half is th
 });
 await T.test('5, 8: tickets from strangers', async () => {
   const w = world([A, B, C3]), { a, b, cid } = await pair(w), bc = M.readCard(b.cardBytes); let calls = 0; w.hook = (u) => { if (u === C3) calls++; };
-  const mal = M.identity(P.randomBytes(32), 'mal@ex.se'), mc = M.makeCard(mal, 1, 'Mal', S), t = (m, c) => id(M.makeTicket(m, c, { r: P.randomBytes(16), g: 1, G: P.randomBytes(32), title: 'x', servers: [C3] }, bc)); for (let i = 0; i < 12; i++) await w.net(A, 'ticket', { iid: b.outer.iid, blob: t(mal, mc) });
+  const mal = M.identity(P.randomBytes(32), 'mal@ex.se'), mc = M.makeCard(mal, 1, 'Mal', S), t = (m, c) => id(M.makeTicket(m, c, { r: P.randomBytes(16), g: 1, G: P.randomBytes(32), title: '', servers: [C3] }, bc)); for (let i = 0; i < 12; i++) await w.net(A, 'ticket', { iid: b.outer.iid, blob: t(mal, mc) });
   await until(() => b.list().length === 6, 'five'); await sleep(500); T.ok(b.list().length === 6, 'five from one person, no more'); T.ok(calls === 0, 'their server hears nothing before a yes'); for (const x of b.list()) if (x.request) b.accept(x.cid, false); await sleep(400); T.ok(calls === 0, 'nor after a no'); a.send(cid, 'text', 'there?'); await until(() => texts(b, cid).length === 1, 'x'); T.ok(true, 'and friends come through'); w.stop();
 });
 await T.test('8: a card that names a service on this machine', async () => { const w = world(), b = await mk(w, 'bob@ex.se'); b.outer.servers = ['https://one.example', 'https://two.example']; T.ok(!b.callable('http://127.0.0.1:631') && b.callable('https://x.example'), 'http is refused when my own servers are https'); b.outer.servers = S; w.stop(); });
@@ -30,7 +30,7 @@ await T.test('10: a full inbox', async () => {
   await sleep(3000); T.ok(!a.alarms.length, 'who is in already needs no invitation, so nothing is stuck'); a.send(cid, 'text', 'all three'); const b2 = w.client({ store: b.store }); await b2.open(); await until(() => texts(b2, cid).includes('all three'), 'the invitation comes later', 40000); T.ok(b2.list()[0].members.length === 3, 'the invitation comes when there is room'); w.stop();
 });
 await T.test('11, 22: "leave" in the older generation', async () => {
-  const w = world(), a = await mk(w, 'anna@ex.se'), o = {}, ids = []; for (const n of ['bob', 'cia', 'dan']) { o[n] = await mk(w, n + '@ex.se'); ids.push(a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup')); } const cid = a.newConv(ids.slice(0, 2), 'G'); await yes(o.bob, cid); await yes(o.cia, cid);
+  const w = world(), a = await mk(w, 'anna@ex.se'), o = {}, ids = []; for (const n of ['bob', 'cia', 'dan']) { o[n] = await mk(w, n + '@ex.se'); w.know(a, o[n]); ids.push(a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup')); } const cid = a.newConv(ids.slice(0, 2), 'G'); await yes(o.bob, cid); await yes(o.cia, cid);
   const net = o.bob.net; o.bob.net = async () => { throw Object.assign(new Error('x'), { code: 'net' }); }; o.bob.send(cid, 'leave', ''); await a.setMembers(cid, [a.outer.iid, ...ids]); await sleep(300); o.bob.net = net; await until(() => a.list()[0].members.length === 3, 'taken out', 40000); T.ok(!a.list()[0].members.includes(o.bob.outer.iid), 'who has left is taken out');
   await a.setMembers(cid, [...a.list()[0].members, o.bob.outer.iid]); await sleep(5000); T.ok(a.list()[0].members.length === 4, 'and can be added again'); w.stop();
 });
@@ -47,7 +47,7 @@ await T.test('19: the second copy of a file, after a restart', async () => {
   const a2 = w.client({ store: a.store }); await a2.open(); await until(() => !a2.S.jobs.length, 'copied', 30000); w.down.add(A); const m = await until(() => b.list()[0].msgs.find((x) => x.mid === mid), 'the message', 20000); T.ok((await b.fetchFile(cid, m)).length === 300_000, 'fetched from the second server alone'); w.stop();
 });
 await T.test('22: a message that comes late is unread', async () => {
-  const w = world(), a = await mk(w, 'anna@ex.se'), ids = [], o = {}; for (const n of ['bob', 'cia']) { o[n] = await mk(w, n + '@ex.se'); ids.push(a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup')); } const cid = a.newConv(ids, 'G'); await yes(o.bob, cid); await yes(o.cia, cid);
+  const w = world(), a = await mk(w, 'anna@ex.se'), ids = [], o = {}; for (const n of ['bob', 'cia']) { o[n] = await mk(w, n + '@ex.se'); w.know(a, o[n]); ids.push(a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup')); } const cid = a.newConv(ids, 'G'); await yes(o.bob, cid); await yes(o.cia, cid);
   const net = o.cia.net; o.cia.net = async () => { throw Object.assign(new Error('x'), { code: 'net' }); }; o.cia.send(cid, 'text', 'early'); await sleep(200); o.bob.send(cid, 'text', 'late'); await until(() => texts(a, cid).length === 1, 'x'); a.markRead(cid); T.ok(a.list()[0].unread === 0, 'read'); o.cia.net = net; await until(() => texts(a, cid).length === 2, 'x', 20000); T.ok(a.list()[0].unread === 1, 'the late one is unread, though it stands above'); w.stop();
 });
 await T.test('read on a device whose clock is behind', async () => {

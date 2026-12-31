@@ -9,7 +9,7 @@ Arti Berg Chat needs two **home servers**, which hold the encrypted messages, on
 ## You need
 - For each machine: an empty Ubuntu 24.04 or 26.04 with a public address, 1 GB of memory and 10 GB of disk, where you can use `sudo`.
 - Names in the DNS, each pointing to its machine: one for each home server, one for the directory, one for the page (it may be the same as a home server's). With three machines you need four, for example `one.example.org` and `two.example.org` (home servers), `cards.example.org` and `chat.example.org` (both on the third).
-- Ports 80 and 443 open to it, if your provider has a firewall of its own.
+- Ports 80 and 443 open to it, if your provider has a firewall of its own. For voice calls 3478 too, UDP and TCP.
 - A mailbox that can send by SMTP (port 587 or 465), for the codes that show that an address is yours: server, user, password. Use one for this only.
 
 ## Set up a machine
@@ -31,6 +31,7 @@ If the script stops, it says why. Mend that and run it again: it goes on, and th
 - The chat's program runs as a user of its own that can read and write nothing but its data in `/var/lib/artichat-home` (or `artichat-cards`). The code in `/opt/artichat` belongs to root.
 - nginx in front, with a certificate from Let's Encrypt that renews itself. No log of who talks when.
 - A firewall that lets in SSH (on the port it has when the script runs), 80 and 443.
+- With `CALLS=yes`: a relay for voice calls (coturn) beside the home server, and port 3478 open. It carries sound between the two in a call, encrypted, and reaches no other machine. It keeps no log, and can write nothing on the disk. It takes at most 256 MB of memory and one processor core. It sees the network addresses of the two. At most about 175 calls at once. That many took two thirds of one processor core in a test, and need a line of some 20 Mbit/s each way. It takes at most 200 lines at once from one network address and 3,000 in all, by UDP and by TCP each, so that a stranger cannot fill the machine's list of connections. What goes between its own places is not in that list at all. Who holds all of them keeps new calls out for that time, not the messages.
 - Security updates each night, for Node too, and a restart at `RESTART_AT` when one is needed. The hour is by the machine's own clock, which is often UTC: `timedatectl` says. Give the two home servers different hours.
 - A copy of the data each night in `/var/lib/artichat-home/backup`, seven days back. **The messages are not in it**, for they are to be gone after ten days. They are on the other home server.
 
@@ -41,7 +42,9 @@ That copy lies on the same disk. To survive a lost machine, make one now and the
 `sudo /opt/artichat/now/deploy/server/probe.sh` tries, from a program that is shut in the same way, to read and write what the chat's programs must not reach.
 
 ## A new version
-`sudo artichat-update v1.2.0 COMMIT` fetches it, builds it and starts it. `COMMIT` is the number that the release says, so that you get what was released. If the new one does not answer, the one before is put back. Do one home server first, the other the day after, and then the machine with the page and the directory. Releases are told on the project's page at GitHub (Watch, Releases).
+`sudo artichat-update v1.2.0 COMMIT` fetches it, builds it and starts it. `COMMIT` is the number that the release says, so that you get what was released. If the new one does not answer, the one before is put back. Do one home server first, the other the day after, and then the machine with the page and the directory. Releases are told on the project's page at GitHub (Watch, Releases). With `CALLS=yes` an update starts the relay anew: the calls that are on break, and the app calls again.
+
+**Back to a version before the calls (v0.11.1 or older):** first `CALLS=` in `site.conf` and `sudo artichat-setup`. The old version knows nothing of the relay, and would leave it running and its port open.
 
 ## When something is wrong
 - `systemctl status artichat@home` (or `artichat@cards`), and `journalctl -u artichat@home`.

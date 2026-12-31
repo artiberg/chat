@@ -235,6 +235,6 @@ for x in T['exchanges'] + [y for c in T['cases'] for y in c['exchanges']]:
         ad = H('box', r['rh'], r['wpk']); ok(all(edok(r['wpk'], lp('artichat append', ad, H('blob', y)), s) for y, s in zip(r['blobs'], r['sigs'])) == (err != 'sig'), 'the signatures of the blobs: ' + what); ok(all(edok(r['wpk'], lp('artichat days', ad, H('blob', y), u64(d[0]), u64(d[1])), d[2]) for y, d in zip(r['blobs'], r['days'])), 'the signatures of the days: ' + what)
     if op == 'poll' and err is None:
         ok(a['day'] == x['now'] // 86_400_000, 'the day: ' + what)
-ok(len(ops) == 29 + 5 + 1, f'every operation, and one that is not there: {len(ops)}')
+ok(len(ops) == 30 + 5 + 1, f'every operation, and one that is not there: {len(ops)}')
 ok({w for x in T['exchanges'] + [y for c in T['cases'] for y in c['exchanges']] if (w := bdec(un(x['answer']['hex'])).get('error'))} == set('version none field bad again sig session noid nodevice blocked wait slow full known only passes mail code old'.split()), 'every error word of 17.4')
 print(f'{count - bad} of {count} ok'); sys.exit(1 if bad else 0)

@@ -86,7 +86,7 @@ await T.test('an open device is blocked while running', async () => {
 });
 
 await T.test('groups', async () => {
-  const w = new World(); S.forEach((u) => w.add(u)); const a = await mk(w, 'anna@ex.se'), b = await mk(w, 'bob@ex.se'), c = await mk(w, 'cia@ex.se'), d = await mk(w, 'dan@ex.se'); const ids = []; for (const n of ['bob', 'cia', 'dan']) { const r = await a.lookup(n + '@ex.se'); ids.push(a.addContact(r.card, 'lookup')); }
+  const w = new World(); S.forEach((u) => w.add(u)); const a = await mk(w, 'anna@ex.se'), b = await mk(w, 'bob@ex.se'), c = await mk(w, 'cia@ex.se'), d = await mk(w, 'dan@ex.se'); for (const x of [b, c, d]) w.know(a, x); const ids = []; for (const n of ['bob', 'cia', 'dan']) { const r = await a.lookup(n + '@ex.se'); ids.push(a.addContact(r.card, 'lookup')); }
   const cid = a.newConv(ids.slice(0, 2), 'Fishing');  await yes(b, cid); await yes(c, cid); T.ok(b.list()[0].title === 'Fishing' && b.list()[0].members.length === 3, 'title and members'); b.send(cid, 'text', 'one'); await until(() => texts(c, cid).length === 1 && texts(a, cid).length === 1, 'one'); T.ok(true, 'three people hear each other');
   await a.setMembers(cid, [a.outer.iid, ids[0], ids[2]]); a.send(cid, 'text', 'without Cia'); await yes(d, cid); await until(() => d.list()[0]?.ready && texts(d, cid).length === 1 && texts(b, cid).length === 2, 'new generation'); T.ok(texts(d, cid).join() === 'without Cia', 'Dan sees only what came after him');
   await until(() => c.list()[0].out, 'Cia knows'); await sleep(200); T.ok(texts(c, cid).join() === 'one', 'Cia does not get the new messages'); await T.throws(async () => c.send(cid, 'text', 'x'), /not in this/, 'and cannot write'); await T.throws(() => b.setMembers(cid, []), /Only the one/, 'only the creator changes the members');
@@ -98,7 +98,7 @@ await T.test('new servers', async () => {
   await a.save(); a.stop(); w.down.add(A); const a2 = w.client({ store: a.store }); await a2.open(); T.ok(true, 'and opens the device alone'); w.stop();
 });
 await T.test('long polls: a new conversation is heard at once', async () => {
-  const w = new World(); S.forEach((u) => w.add(u)); const a = await mk(w, 'anna@ex.se', { poll: 25000 }), b = await mk(w, 'bob@ex.se', { poll: 25000 }), id = a.addContact((await a.lookup('bob@ex.se')).card, 'lookup'); await sleep(1500); let worst = 0;
+  const w = new World(); S.forEach((u) => w.add(u)); const a = await mk(w, 'anna@ex.se', { poll: 25000 }), b = await mk(w, 'bob@ex.se', { poll: 25000 }), id = a.addContact((await a.lookup('bob@ex.se')).card, 'lookup'); w.know(a, b); await sleep(1500); let worst = 0;
   for (let i = 0; i < 4; i++) { const t = Date.now(), cid = a.newConv([id], 'g' + i); a.send(cid, 'text', 'x'); await yes(b, cid); await until(() => texts(b, cid).length === 1, 'x', 24000); b.send(cid, 'text', 'y'); await until(() => texts(a, cid).length === 2, 'y', 24000); worst = Math.max(worst, Date.now() - t); await sleep(300); }
   T.ok(worst < 2500, `there and back in a new conversation: at most ${worst} ms`); w.stop();
 });

@@ -3,7 +3,7 @@ import { World, until, sleep, tester, texts } from './world.mjs'; import * as M 
 const T = tester(), [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i), form = 3, worlds = [];
 async function start(names = ['anna', 'bob'], title = '') {
   const w = new World(); worlds.push(w); w.add(A); w.add(B); const mk = async (n) => { const c = w.client({ poll: 200, tendMs: 1e9 }); await c.create({ name: n + '@ex.se', display: n, servers: [A, B], label: 'L' }); return c; }, l = await Promise.all(names.map(mk));
-  for (const c of l) for (const d of l) if (c !== d) c.putCard(d.cardBytes); const cid = l[0].newConv(l.slice(1).map((c) => c.outer.iid), title); for (const c of l.slice(1)) { await until(() => c.list().length, 'asked'); await c.accept(cid, true); await until(() => c.list()[0].ready, 'ready'); } return { w, cid, l };
+  w.know(...l); const cid = l[0].newConv(l.slice(1).map((c) => c.outer.iid), title); for (const c of l.slice(1)) { await until(() => c.list().length, 'asked'); await c.accept(cid, true); await until(() => c.list()[0].ready, 'ready'); } return { w, cid, l };
 }
 const both = (w, cid, n) => until(() => [A, B].every((u) => w.talk(u) === n), n + ' blobs at both'), alive = (w, u) => w.talk(u);
 const see = (c, cid, ...want) => until(() => texts(c, cid).join('|') === want.join('|'), 'texts ' + want.join('|') + ' not ' + texts(c, cid).join('|')), days = (c, n) => until(() => c.srvDay() === Math.floor((Date.now() + n * 86400_000) / 86400_000), 'the day is told'), lost = (c) => c.list()[0].lost.length, wait = async () => { const t = performance.now(); for (let i = 0; i < 14; i++) await sleep(50); await sleep(3 * (performance.now() - t - 700)); };

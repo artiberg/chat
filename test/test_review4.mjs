@@ -10,7 +10,7 @@ await T.test('3: stopped while a ticket was being taken away', async () => {
   const c = w.client({ store: b.store }); await c.open(); await until(() => !c.S.done.length, 'done', 15000); T.ok(true, 'it is finished the next time'); w.stop();
 });
 await T.test('6, 7: taken out in a branch that lost; a title', async () => {
-  const w = world(), a = await mk(w, 'anna@ex.se'), o = {}, ids = {}; for (const n of ['bob', 'cia', 'dan']) { o[n] = await mk(w, n + '@ex.se'); ids[n] = a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup'); } const cid = a.newConv(Object.values(ids), 'Old'); for (const n of ['bob', 'cia', 'dan']) await yes(o[n], cid); const ph = await link(w, a, 'Phone'); await until(() => ph.list()[0]?.ready && ph.contacts().length === 3, 'phone');
+  const w = world(), a = await mk(w, 'anna@ex.se'), o = {}, ids = {}; for (const n of ['bob', 'cia', 'dan']) { o[n] = await mk(w, n + '@ex.se'); w.know(a, o[n]); ids[n] = a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup'); } const cid = a.newConv(Object.values(ids), 'Old'); for (const n of ['bob', 'cia', 'dan']) await yes(o[n], cid); const ph = await link(w, a, 'Phone'); await until(() => ph.list()[0]?.ready && ph.contacts().length === 3, 'phone');
   const back = cut(ph), now = (c) => c.list()[0].members; await a.setMembers(cid, now(a), 'New'); await until(() => o.bob.list()[0].title === 'New', 'Bob has it'); await ph.setMembers(cid, now(ph).filter((i) => i !== ids.bob)); await ph.setMembers(cid, now(ph).filter((i) => i !== ids.dan)); back();
   await until(() => [a, ph].every((c) => now(c).length === 2 && c.list()[0].title === 'New'), 'both changes', 30000); T.ok(true, 'the title and the members are both kept'); await until(() => o.bob.list()[0].out && o.dan.list()[0].out, 'told', 15000); T.ok(true, 'both who were taken out are told'); w.stop();
 });
@@ -27,7 +27,7 @@ await T.test('10: read, though the sender is an hour ahead', async () => {
   b.now = Date.now; b.S.convs[cid].maxT = 0; b.send(cid, 'text', '3'); b.send(cid, 'text', '4'); await until(() => a.list()[0].unread === 2 && ph.list()[0].unread === 2, 'the next two'); T.ok(true, 'the next ones are unread on both'); w.stop();
 });
 await T.test('12, 13: a long title; IPv6 in short form', async () => {
-  const w = world(), a = await mk(w, 'anna@ex.se'), b = await mk(w, 'bob@ex.se'), cid = a.newConv([a.addContact(M.readCard(b.cardBytes), 'card')], 'å'.repeat(300)); await yes(b, cid); T.ok([...b.list()[0].title].length === 80, 'a title of 300 is cut, and the group opens'); const s = new Server(':memory:', C3), f = (x) => s.from(x);
+  const w = world(), a = await mk(w, 'anna@ex.se'), b = await mk(w, 'bob@ex.se'), cid = (w.know(a, b), a).newConv([b.outer.iid], 'å'.repeat(300)); await yes(b, cid); T.ok([...b.list()[0].title].length === 80, 'a title of 300 is cut, and the group opens'); const s = new Server(':memory:', C3), f = (x) => s.from(x);
   T.ok(f('2a01:4f8::1:2:3:4') === f('2a01:4f8::9:2:3:4') && f('2a01:4f8:0:1::1') !== f('2a01:4f8::1') && f('::1') === '0:0:0:0' && f('::ffff:10.0.0.7') === '10.0.0.7' && f('fe80::1%eth0') === f('fe80::2') && f('10.0.0.7') === '10.0.0.7', 'one home, one address'); w.stop();
 });
 await T.test('one of my two servers does not let me in (24 Dec, on the Internet)', async () => {

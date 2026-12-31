@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { statfsSync } from 'node:fs';
-import { createPublicKey, verify } from 'node:crypto';
+import { createPublicKey, verify, createHmac } from 'node:crypto';
 import * as P from './prims.mjs';
 import * as M from './proto.mjs';
 import { Rings } from './push.mjs';
@@ -13,7 +13,7 @@ const { b64u, unb64u, H, lp, eq, hex } = P;
 /** What each blob counts beside its bytes, in how much one answer holds: else somebody lays so many small ones in a box that nobody can read the answer (wire.mjs, VALUES). */
 /** The form of the database, in the file itself: one of another form is refused at the start, for it would be read and written into the wrong places without a word. */
 const NONE = new Uint8Array(0), FORM = 10, EACH = 200, CHAL = 120_000;
-const DAY = 86400_000, LIM = { inboxN: 500, devs: 64, batch: 1_000_000, slotMs: 600_000, tokenMs: DAY, inboxMs: 400 * DAY, answers: 20, sameNet: 5, netSlots: 20, tries: 10, wait: 3600_000, wrong: 30, again: 2000, boxes: 100_000, boxesWide: 200_000, boxesAll: 500_000, loose: 10_000, looseWide: 50_000, looseAll: 250_000, devRows: 500, dayBytes: 1e9, dayWide: 4e9, dayLittle: 1e6, floor: 2e9 };
+const DAY = 86400_000, LIM = { inboxN: 500, devs: 64, batch: 1_000_000, slotMs: 600_000, tokenMs: DAY, inboxMs: 400 * DAY, answers: 20, sameNet: 5, netSlots: 20, tries: 10, wait: 3600_000, wrong: 30, again: 2000, boxes: 100_000, boxesWide: 200_000, boxesAll: 500_000, loose: 10_000, looseWide: 50_000, looseAll: 250_000, devRows: 500, dayBytes: 1e9, dayWide: 4e9, dayLittle: 1e6, floor: 2e9, relayS: 180, passes: 20, passesFrom: 40 };
 export class No extends Error { constructor(code, msg, more) { super(msg); this.code = code; this.more = more; } }
 export const need = (c, msg, code = 'bad') => { if (!c) throw new No(code, msg); };
 /** What somebody has sent, read by f: a card, a key, a name that is none is their mistake, and not a surprise for the log. */
@@ -22,7 +22,8 @@ export const read = (f, x) => { try { return f(x); } catch (e) { throw new No('b
 export const fits = (table, op, b) => { need(Object.hasOwn(table, op), 'unknown operation', 'none'); const w = table[op].q(b); need(!w, 'the request' + w, 'field'); };
 
 export class Server {
-  constructor(path, url, { now = Date.now, only = null, push = {} } = {}) {
+  constructor(path, url, { now = Date.now, only = null, push = {}, relay = '' } = {}) {
+    this.relayWord = relay; this.passes = new Map();
     this.only = only; this.url = M.normServer(url); this.now = now; this.waiters = new Set(); this.slotters = new Set(); this.tokens = new Map(); this.ckey = P.randomBytes(32); this.used = new Map(); this.high = 0; this.slots = new Map(); this.up = true; this.path = path; this.wrong = new Map(); this.known = new Map(); this.day = new Map(); this.disk = { at: 0, ok: true };
     const db = this.db = new DatabaseSync(path), form = db.prepare('PRAGMA user_version').get().user_version, empty = !db.prepare('SELECT 1 FROM sqlite_master').get(); if (!empty && form !== FORM) { db.close(); throw new Error(`${path} has the form ${form}, and this server writes ${FORM}: it is from another version, and is not touched`); }
     db.exec(`PRAGMA user_version=${FORM}`);
@@ -139,7 +140,7 @@ export class Server {
   round(hour) {
     const t = this.today(), f = this.sql("SELECT v FROM facts WHERE k='round'").get(), [d, n] = f ? JSON.parse(f.v) : [t, 0], by = t - d, wait = by > 2 ? 24 : by < -2 ? 0 : Math.max(0, n - (hour ? 1 : 0));
     this.sql("INSERT OR REPLACE INTO facts VALUES('round', ?)").run(JSON.stringify([t, wait])); if (Math.abs(by) > 2) console.error(`the clock has gone ${Math.abs(by)} days ${by > 0 ? 'ahead' : 'back'} since the last round${by > 0 ? ': nothing is deleted for 24 hours. Is it right?' : ''}`);
-    for (const [k, x] of this.tokens) if (this.now() - x.at > LIM.tokenMs) this.tokens.delete(k); this.oldSlots(); if (hour) this.trim(); if (wait) return 0;
+    for (const [k, x] of this.tokens) if (this.now() - x.at > LIM.tokenMs) this.tokens.delete(k); for (const [k, l] of this.passes) if (l.every((x) => this.now() - x >= 3600_000)) this.passes.delete(k); this.oldSlots(); if (hour) this.trim(); if (wait) return 0;
     const gone = this.sweep(4000); if (gone >= 4000) setTimeout(() => { try { if (this.up) this.round(); } catch (e) { console.error('sweep', e.message); } }, 200).unref?.(); return gone;          // much at once: in parts, and who asks for something meanwhile gets an answer
   }
   /** [left, keep] as asked for -> [last day, keep] here. */
@@ -181,7 +182,7 @@ export class Server {
   }
   static table = HOME;
   static OPS = {
-    info() { return { artichat: 1, url: this.url, now: this.now(), low: VERSION, high: VERSION }; },
+    info() { return { artichat: 1, url: this.url, now: this.now(), low: VERSION, high: VERSION, ...(this.relayWord ? { calls: true } : {}) }; },
     challenge() { return { c: this.mint() }; },
     register(b, ip) {
       const c = read(M.readCard, b.card), iid = b64u(c.iid), pk = b.dpk;
@@ -292,6 +293,8 @@ export class Server {
       } } finally { up(); }
     },
     slotlast(b) { const s = this.slots.get(this.token(b).iid); need(s && eq(s.msg, b.msg) && s.answers[b.i], 'the code is not open any more', 'none'); s.answers[b.i].last = b.last; this.wakeSlot(this.token(b).iid); return {}; },
+    /** A pass for the relay (TURN) beside this server, for one call: the relay knows the same secret, and refuses a pass when its time is out. It says nothing of who has it: the relay is not to know. Counted for each identity and for each network address, for an hour: one person can make many identities, and the relay has only so many places. */
+    relay(b, ip) { const { iid } = this.token(b), now = this.now(); if (!this.relayWord) return {}; const had = (k) => (this.passes.get(k) || []).filter((t) => now - t < 3600_000), l = [[iid, LIM.passes], ['from ' + this.from(ip), LIM.passesFrom]].map(([k, most]) => [k, had(k), most]); if (l.some(([, x, most]) => x.length >= most)) throw new No('slow', 'too many calls, wait a while'); if (this.passes.size > 50_000) this.passes.clear(); for (const [k, x] of l) this.passes.set(k, [...x, now]); const user = `${Math.floor(this.now() / 1000) + LIM.relayS}:${b64u(P.randomBytes(9))}`; return { user, word: createHmac('sha1', this.relayWord).update(user).digest('base64'), left: LIM.relayS }; },
     slotclose(b) { const { iid } = this.token(b), s = this.slots.get(iid); if (s) { s.shut = true; for (const x of s.answers) x.v = NONE; this.wakeSlot(iid); } return {}; },
   };
   /** Room for one who waits, from one address and in all. Those without a session, who can be anybody, have at most half of it: they do not keep the others out. -> what is called when it is over */
@@ -362,9 +365,12 @@ export function serve(server, port, host = '127.0.0.1', page = null, files = {},
     if (Number(m[1]) !== VERSION) return say(400, { error: 'version', message: 'this server speaks another version', low: VERSION, high: VERSION });
     const { table } = server.constructor, max = Object.hasOwn(table, m[2]) ? table[m[2]] : null; if (!max) return say(404, { error: 'none', message: 'unknown operation' });
     const ip = (proxied && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;      // proxied: the last hop is our own proxy's word
-    let n = 0; const parts = [];
-    req.on('data', (d) => { n += d.length; if (n > max.size) { say(413, { error: 'bad', message: 'too large' }); req.destroy(); } else parts.push(d); });
+    let n = 0, over = null; const parts = [];
+    // Too large: that is said at once, and what still comes is thrown away for a second. A connection cut with bytes unread takes the answer with it, before a sender who is busy has read it.
+    req.on('data', (d) => { n += d.length; if (over) return; if (n <= max.size) return parts.push(d); parts.length = 0; say(413, { error: 'bad', message: 'too large' }); over = setTimeout(() => req.destroy(), 1000); });
+    req.on('close', () => clearTimeout(over));
     req.on('end', async () => {
+      if (over) return;
       const run = () => server.handle(m[2], decode(Buffer.concat(parts.splice(0)), { depth: DEPTH, size: max.size, values: max.values }), ip);          // here, so that nothing of the request is kept while the answer is waited for
       try { say(200, await run()); }
       catch (e) { if (e instanceof No) say(e.code === 'none' ? 404 : 400, { error: e.code, message: e.message, ...(e.more || {}) }); else if (/^Binson: /.test(e?.message)) say(400, { error: 'bad', message: 'bad request' }); else { console.error(m[2], e?.message); say(500, { error: 'broken', message: 'something is wrong at the server, try again later' }); } }          // a mishap of its own is not the request's fault: 'bad' would lay a message aside

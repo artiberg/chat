@@ -3,7 +3,7 @@ import * as P from '../src/prims.mjs'; import * as M from '../src/proto.mjs'; im
 const { b64u, unb64u } = P, [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i); let n = 0, bad = 0; const ok = (c, t) => { n++; if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', t); };
 const run = async () => {
   const w = new World(); [A, B].forEach((u) => w.add(u)); const [a, bo, ci, dan] = await Promise.all(['anna', 'bo', 'ci', 'dan'].map((x) => w.client().create({ name: x + '@ex.se', display: x, servers: [A, B], label: 'L' })));
-  const id = (x) => x.outer.iid; for (const x of [bo, ci, dan]) a.putCard(x.cardBytes); const cid = a.newConv([id(bo), id(ci)], 'Group'), say = (t) => ok(...t);
+  const id = (x) => x.outer.iid; w.know(a, bo, ci, dan); const cid = a.newConv([id(bo), id(ci)], 'Group'), say = (t) => ok(...t);
   const conv = (x) => x.S.convs[cid], text = (x, t) => Object.values(conv(x)?.msgs || {}).find((m) => m.body === t); await until(() => [bo, ci].every((x) => x.list().length), 'invited'); for (const x of [bo, ci]) x.setSelf('accept/' + cid, { yes: true }); await until(() => [bo, ci].every((x) => conv(x)?.gens[0]?.head), 'ready');
   a.settleOne = () => {}; const r = unb64u(conv(a).r || conv(a).gens[0].r || ''), one = a.gen({ r, g: 2 }, [id(a), id(bo), id(ci)], 'Group', true), two = a.gen({ r, g: 2 }, [id(a), id(bo), id(ci), id(dan)], 'Group', true);          // the same number twice; all of them invited, for no "next" is written here
   await until(() => dan.list().length && [bo, ci].every((x) => conv(x).gens.filter((g) => g.g === 2 && g.head).length === 2), 'twins', 15000); dan.setSelf('accept/' + cid, { yes: true }); await until(() => conv(dan).gens[0]?.head, 'dan reads', 15000);

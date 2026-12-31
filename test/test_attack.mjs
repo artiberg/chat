@@ -27,7 +27,7 @@ await T.test('both servers changed at once; a contact with the old card', async 
   z.addContact(old, 'card'); const c2 = z.newConv([a.outer.iid]); z.send(c2, 'text', 'hello'); await until(() => a.list().some((x) => x.cid === c2), 'the ticket', 12000); T.ok(true, 'somebody with the old card is sent on to the new servers'); w.stop();
 });
 await T.test('5: two devices change a group at the same time', async () => {
-  const w = world(), a = await mk(w, 'anna@ex.se'), o = {}; for (const n of ['bob', 'cia', 'dan']) { o[n] = await mk(w, n + '@ex.se'); a.addContact((await a.lookup(n + '@ex.se')).card, 'lookup'); } const id = (n) => o[n].outer.iid, me = a.outer.iid;
+  const w = world(), a = await mk(w, 'anna@ex.se'), o = {}; for (const n of ['bob', 'cia', 'dan']) { o[n] = await mk(w, n + '@ex.se'); w.know(a, o[n]); } const id = (n) => o[n].outer.iid, me = a.outer.iid;
   const cid = a.newConv([id('bob'), id('cia')], 'G'); const a2 = await link(w, a, 'Laptop'); for (const n of ['bob', 'cia']) await yes(o[n], cid); await until(() => a2.list()[0]?.ready && a2.contacts().length === 3, 'all');
   await Promise.all([a.setMembers(cid, [me, id('cia')]), a2.setMembers(cid, [me, id('bob'), id('cia'), id('dan')])]);
   await yes(o.dan, cid); await until(() => [a, a2, o.cia, o.dan].every((x) => { const l = x.list()[0]; return l?.members.length === 3 && !l.members.includes(id('bob')) && l.members.includes(id('dan')); }), 'one list', 15000); T.ok(true, 'Bob, taken out on one device, is out although the other device had him; Dan is in');

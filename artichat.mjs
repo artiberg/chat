@@ -1,15 +1,15 @@
 #!/usr/bin/env -S node --no-warnings
 // artichat: Arti Berg Chat without a browser, for programs and artificial persons. Same core as the page (src/client.mjs). `artichat help` tells the rest.
-import { Client } from './src/client.mjs';
+import { saysPlace } from './src/place.mjs'; import { Client } from './src/client.mjs';
 import * as M from './src/proto.mjs';
-import { cleanName, cleanQuote } from './src/names.mjs'; import { refusal } from './src/says.mjs'; import { ask as send, limits } from './src/wire.mjs'; import { edge } from './src/edge.mjs';
+import { cleanName, cleanQuote } from './src/names.mjs'; import { refusal } from './src/says.mjs'; import { ask as send, limits } from './src/wire.mjs'; import { edge } from './src/edge.mjs'; import { Api, toJson, fromJson } from './src/api.mjs'; import { frames } from './src/frames.mjs'; import { connect as local, socketOf } from './src/local.mjs'; import { StringDecoder } from 'node:string_decoder';
 import { mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, openSync, writeSync, fsyncSync, closeSync, existsSync, readdirSync, statSync, lstatSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, basename, resolve } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { createServer, connect } from 'node:net';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 /** The page shows a file as a picture only when it is called one. What it is, its first bytes say, not its name. */
 const fileFacts = (m) => { try { const f = JSON.parse(m.body); return { name: String(f.name ?? ''), type: String(f.type ?? '') }; } catch { return {}; } };
 const picType = (b) => { const h = Buffer.from(b.subarray(0, 12)).toString('latin1'); return h.startsWith('\x89PNG') ? 'image/png' : h.startsWith('\xff\xd8\xff') ? 'image/jpeg' : h.startsWith('GIF8') ? 'image/gif' : h.startsWith('RIFF') && h.endsWith('WEBP') ? 'image/webp' : ''; };
@@ -25,7 +25,7 @@ const HELP = `artichat: Arti Berg Chat from the command line
   artichat list                                           conversations; the number in front is used below
   artichat tail N [COUNT]                                 the last messages of a conversation
   artichat send WHO TEXT...    (TEXT "-": from stdin)     WHO: a number from list, or an email address
-  artichat file WHO PATH                                  sends a file
+  artichat file WHO PATH [--place]                        sends a file as it is (--place: also a picture that says where it was taken)
   artichat get N FILENUMBER DIR                           stores file FILENUMBER (as tail shows it) in DIR
   artichat accept N [--new-key] | artichat decline N            answers somebody who wants to talk with you
   artichat digits N                                       starts a check: gives 4 digits, tell them to the other one by another channel, never in the chat
@@ -36,9 +36,15 @@ const HELP = `artichat: Arti Berg Chat from the command line
   artichat block-person EMAIL | artichat unblock-person EMAIL   see nothing more of them; they are not told
   artichat devices | artichat block DEVICE                      your devices
   artichat status                                         identity, servers
-  artichat serve [--notify COMMAND]                       stays, keeps the connection, answers the commands above at once; COMMAND runs (with a
-                                                    short text as its argument) when something new has come and nobody has read it for 5 s
+  artichat serve [--notify COMMAND] [--accept] [--strangers]   stays, keeps the connection, answers the commands above at once; COMMAND runs (with a
+                                                    short text as its argument) when something new has come and nobody has read it for 5 s;
+                                                    --accept: programs may say yes to people who ask, when the directory confirms their address;
+                                                    --strangers: also when it does not
+  artichat events NAME [--all] [--each COMMAND]           for programs: each thing that happens, a line of JSON; it goes on where NAME stopped.
+                                                    --each: one at a time to a command, and done with when it ends with 0: nothing is lost
+  artichat do JSON                                        for programs: one operation of the local API (docs/local-api.md), with - instead of JSON: from standard input. Both need artichat serve
 Files: $ARTICHAT_HOME (default ~/.local/share/artichat), servers in its config.json {"servers": [...], "cards": "..."}.
+A word that begins with a dash and is no option goes after "--": artichat file 1 -- --odd.txt (not needed for the text of send).
 What others write is shown behind "| " on each line; everything else is this program's own words.`;
 // where a command's words go: this terminal, or whoever asked the resident one (several at a time)
 const ctx = new AsyncLocalStorage(), io = new Proxy({}, { get: (_, k) => ctx.getStore()[k], set: (_, k, v) => { ctx.getStore()[k] = v; return true; } });
@@ -47,7 +53,7 @@ const dir = process.env.ARTICHAT_HOME || join(homedir(), '.local/share/artichat'
 const cfg = existsSync(join(dir, 'config.json')) ? JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')) : { servers: ['http://127.0.0.1:8096', 'http://127.0.0.1:8097'], cards: 'http://127.0.0.1:8098' };
 // (writeFileSync: writeSync may write a part, when the disk is full, and says so with a number and no error)
 const put = (name, data) => { const p = join(dir, name), t = p + '.new', fd = openSync(t, 'w', 0o600); try { writeFileSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); } renameSync(t, p); };
-const file = (k) => k.replace('/', '-'), store = { get: async (k) => { try { const b = readFileSync(join(dir, file(k))); return k === 'outer' ? b.toString('utf8') : new Uint8Array(b); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }, set: async (k, v) => put(k, v), many: async (l) => { for (const [k, v] of l) put(file(k), v); }, keys: async (p) => readdirSync(dir).filter((n) => n.startsWith(file(p)) && !n.endsWith('.new')).map((n) => p + n.slice(p.length)), clear: async () => { for (const n of readdirSync(dir)) if (['outer', 'inner', 'shown.json', 'numbers.json'].includes(n) || n.startsWith('c-')) rmSync(join(dir, n), { force: true }); } };      // many: conversations first, then what names them
+const file = (k) => k.replace('/', '-'), store = { get: async (k) => { try { const b = readFileSync(join(dir, file(k))); return k === 'outer' ? b.toString('utf8') : new Uint8Array(b); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }, set: async (k, v) => put(k, v), many: async (l) => { for (const [k, v] of l) put(file(k), v); }, keys: async (p) => readdirSync(dir).filter((n) => n.startsWith(file(p)) && !n.endsWith('.new')).map((n) => p + n.slice(p.length)), clear: async () => { for (const n of readdirSync(dir)) if (['outer', 'inner', 'shown.json', 'numbers.json', 'events.json', 'programs.json', 'once.json'].includes(n) || n.startsWith('c-')) rmSync(join(dir, n), { force: true }); } };      // many: conversations first, then what names them
 const call = edge(send, cfg.cards);
 async function net(url, op, body, { signal } = {}) {
   try { return await call(url, op, body, { signal, limits: limits(op, body) }); } catch (e) { if (!e.more) throw e; const [code, text] = refusal(op, e.code); throw Object.assign(new Error(text), { code, proof: e.proof, left: e.left, word: e.word, pk: e.pk }); }
@@ -60,7 +66,7 @@ function takeOver(text) { const t = lock + '.take'; try { closeSync(openSync(t, 
 /** -> undefined with the lock, or the answer of a resident artichat that came up in the meantime. */
 async function hold(again) { for (let i = 0; i < 600; i++) { const there = i % 5 === 1 && again ? await again() : null; if (there) return there; try { const fd = openSync(lock, 'wx', 0o600); writeSync(fd, `${process.pid} ${born(process.pid)}`); closeSync(fd); process.on('exit', () => rmSync(lock, { force: true })); return; } catch (e) { if (e.code !== 'EEXIST') throw e; let pid = 0, at = '', text = ''; try { text = readFileSync(lock, 'utf8'); if (!text && Date.now() - statSync(lock).mtimeMs < 2000) { await new Promise((r) => setTimeout(r, 50)); continue; } [pid, at] = text.split(' '); pid = Number(pid); } catch { continue; } let alive = pid > 0; try { process.kill(pid, 0); } catch (x) { alive = x.code === 'EPERM'; } if (alive && at && born(pid) && born(pid) !== at) alive = false;      // the number belongs to another process now
       if (!alive) takeOver(text); await new Promise((r) => setTimeout(r, 100)); } } die('another artichat has been running for a minute'); }
-const c = new Client({ net, store, cards: cfg.cards, log: process.env.ARTICHAT_DEBUG ? (...a) => console.error('  ', ...a) : () => {} }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const c = new Client({ net, store, cards: cfg.cards, log: process.env.ARTICHAT_DEBUG ? (...a) => console.error('  ', ...a) : () => {} }), sleep = (ms) => new Promise((r) => setTimeout(r, ms)); c.diskFirst = process.argv[2] === 'serve';          // from its first moment: what waited goes out as soon as it is opened
 async function until(f, ms) { const t = Date.now(); for (;;) { const v = f(); if (v) return v; if (Date.now() - t > ms) return null; await sleep(50); } }
 /** Everything the servers have is here: each server that answers has been read to its end after `from`: a number of c.tick(), not a time. */
 const synced = (from, ms = 15000) => until(() => { const l = c.outer.servers; return l.every((u) => (c.level?.get(u) || 0) >= from || c.status.get(u) === 'down') && l.some((u) => (c.level?.get(u) || 0) >= from) && Object.values(c.S.convs).filter((v) => c.heard(v)).every((v) => v.gens.every((g) => g.servers.every((u) => (c.level?.get(u) || 0) >= from || c.status.get(u) === 'down'))); }, ms);
@@ -87,7 +93,7 @@ const CMDS = {
   /** What it shows is noted as shown only when it has arrived: whoever asked may be gone (killed by a time limit). Until then it is kept from other checks. */
   async check() {
     const wait = Number(opt.wait) || 0, end = Date.now() + wait * 1000, out = [], free = () => { for (const x of out) taken.delete(x[0]); }; try { for (;;) { const m = numbers(); for (const x of c.list().reverse()) { if (x.request) { const id = askId(x); if (!seen[id] && !taken.has(id)) { taken.add(id); let v; try { v = await c.askAbout(x.creator); } catch (e) { taken.delete(id); throw e; } out.push([id, `${m[x.cid]} | REQUEST: ${person(x.creator)} wants to talk${x.title ? ` in the group "${word(x.title)}"` : ''}${x.wider ? ` IN A GROUP OF ${x.members.length}: they asked as one person, and all would read what you write: ${titleOf(x)}` : ''} | ${x.twin ? 'CAREFUL: YOU HAVE A CONTACT WITH THIS ADDRESS AND ANOTHER KEY, ask them on another channel first' : v === 'yes' ? 'the card directory confirms the address' : v === 'other' ? 'THE ADDRESS BELONGS TO SOMEBODY ELSE' : 'NOT CHECKED'} | artichat accept ${m[x.cid]}${x.twin ? ' --new-key' : ''}, or decline`, { n: m[x.cid], request: true, twin: x.twin, others: x.wider ? x.others.map((i) => c.cardOf(i)?.name || null) : null, from: c.cardOf(x.creator)?.name, confirmed: v === 'yes' }, x]); } continue; }
-      for (const y of x.msgs) if (!seen[y.mid] && !taken.has(y.mid) && y.from !== c.outer.iid) taken.add(y.mid) && out.push([y.mid, show(x, y, m[x.cid]), { n: m[x.cid], group: x.title || null, from: c.cardOf(y.from)?.name, display: c.cardOf(y.from)?.display, known: c.contacts().find((k) => k.iid === y.from)?.how || null, at: y.shown, kind: y.kind, text: y.kind === 'text' ? y.body : null, file: y.kind === 'file' ? files(x).indexOf(y) + 1 : null, ...(y.kind === 'file' ? fileFacts(y) : {}) }]); }
+      for (const y of x.msgs) if (!seen[y.mid] && !taken.has(y.mid) && y.from !== c.outer.iid) taken.add(y.mid) && out.push([y.mid, show(x, y, m[x.cid]), { n: m[x.cid], group: x.title || null, from: c.cardOf(y.from)?.name, display: c.cardOf(y.from)?.display, known: c.contacts().find((k) => k.iid === y.from)?.how || null, at: y.shown, ...(y.late ? { late: true } : {}), ...(y.old ? { old: true } : {}), kind: y.kind, text: y.kind === 'text' ? y.body : null, file: y.kind === 'file' ? files(x).indexOf(y) + 1 : null, ...(y.kind === 'file' ? fileFacts(y) : {}) }]); }
       if (io.gone) return free(); if (out.length || Date.now() >= end) break; if (closing && !io.tty) { io.again = true; return; } await sleep(200); } } catch (e) { free(); throw e; }
     if (opt.json) say(JSON.stringify(out.map((x) => x[2]))); else for (const x of out) say(x[1]); if (!out.length) { io.code = 3; return; }
     io.arrived = async () => { for (const x of out) { seen[x[0]] = 1; if (x[3]) named(x[3]); } saveSeen(); free(); for (const x of c.list()) if (!x.request && !x.msgs.some((y) => !seen[y.mid] && y.from !== c.outer.iid)) c.markRead(x.cid); await pushed(5000); }; io.lost = free;
@@ -95,7 +101,7 @@ const CMDS = {
   async list() { const m = numbers(); for (const x of c.list()) say(`${m[x.cid]} | ${titleOf(x)}${x.group ? '' : ' | ' + known(x.others[0])}${x.request ? ' | WANTS TO TALK: artichat accept ' + m[x.cid] : ''}${x.out ? ' | you are not in it any more' : ''}${x.lost.length ? ` | ${x.lost.length} missing` : ''}${x.behind ? ' | the group has changed, the new invitation has not come' : ''} | ${x.last ? when(x.last) : 'no messages'}`); },
   async tail([n, k = 10]) { const x = conv(n); if (x.request) die('they want to talk with you: artichat accept ' + n + ' first, or decline'); for (const m of x.msgs.slice(-Number(k))) say(show(x, m, n)); },
   async send([who, ...text]) { let t = text.join(' '); if (!who || !t) die('artichat send WHO TEXT'); if (t === '-') t = io.stdin().trimEnd(); if (!t.trim()) die('nothing to send'); if (t.length > 20000) die('at most 20,000 characters'); const cid = await target(who); await sent(cid, c.send(cid, 'text', t)); },
-  async file([who, path]) { if (!path) die('artichat file WHO PATH'); const b = new Uint8Array(readFileSync(resolve(io.cwd, path))), cid = await target(who); await synced(c.tick(), 5000); const mid = await c.sendFile(cid, basename(path), picType(b), b, () => {}); await sent(cid, mid); await until(() => !c.S.jobs?.length, 60000); if (c.S.jobs?.length) say('the second copy of the file follows when the other server answers'); },
+  async file([who, path]) { if (!path) die('artichat file WHO PATH'); const b = new Uint8Array(readFileSync(resolve(io.cwd, path))); if (!opt.place && saysPlace(b)) die('this picture or film says where it was taken, and nothing is sent. If it may go like that: artichat file WHO PATH --place'); const cid = await target(who); await synced(c.tick(), 5000); const mid = await c.sendFile(cid, basename(path), picType(b), b, () => {}); await sent(cid, mid); await until(() => !c.S.jobs?.length, 60000); if (c.S.jobs?.length) say('the second copy of the file follows when the other server answers'); },
   async get([n, k, to]) { if (!to) die('artichat get N FILENUMBER DIR'); const x = conv(n), m = files(x)[Number(k) - 1] || die('no such file'), f = JSON.parse(m.body), b = await c.fetchFile(x.cid, m); let name = cleanQuote(f.name || 'file', 100).replace(/[^\p{L}\p{N} ._-]/gu, '_').replace(/^\.+/, '_') || 'file', p = join(resolve(io.cwd, to), name); mkdirSync(resolve(io.cwd, to), { recursive: true }); for (let i = 1; existsSync(p); i++) p = join(resolve(io.cwd, to), i + '-' + name); writeFileSync(p, b, { flag: 'wx', mode: 0o600 }); say(p); },
   async digits([n, d]) {
     const x = conv(n); if (x.group) die('a check is between two people');
@@ -115,19 +121,27 @@ const CMDS = {
   async status() { await until(() => c.dir != null, 5000); say(`${c.me.name} | ${{ yes: 'address confirmed', no: 'ADDRESS NOT CONFIRMED (artichat code)', other: 'THE ADDRESS LEADS TO ANOTHER IDENTITY', none: 'no email address' }[c.dir] || 'the card directory does not answer'}`); for (const u of c.outer.servers) say(`${u} | ${c.status.get(u) || 'no answer yet'}`); say('identity code ' + M.code(c.me.iid)); },
 };
 const opt = new Proxy({}, { get: (_, k) => ctx.getStore().opt?.[k] }); let seen = {}, closing = false; const readSeen = () => { try { seen = JSON.parse(readFileSync(join(dir, 'shown.json'), 'utf8')); } catch { /* none yet */ } }, saveSeen = () => put('shown.json', JSON.stringify(seen));
-/** One command, already opened. Its options come out of argv first. */
+/** How many words each command takes, and which options: 1 with a value, 0 without. Not here: send and group, whose words are the text or the title, and may look like options. */
+const TAKES = { new: [1, { display: 1, label: 1, again: 0, 'new-key': 0 }], link: [9, { label: 1, again: 0 }], 'open-paper': [1, { label: 1, again: 0 }], code: [1], 'add-device': [0], paper: [0], check: [0, { wait: 1, json: 0 }], list: [0], tail: [2], file: [2, { place: 0 }], get: [3], digits: [2], accept: [1, { 'new-key': 0 }], decline: [1], add: [1, { 'new-key': 0 }], who: [0], 'block-person': [1], 'unblock-person': [1], devices: [0], block: [1], status: [0] };
+/** The words and the options of a command, or the end of it: said before anything is done, for a word that is passed over is a wish that nobody hears. After "--" a word may begin with a dash. */
+function known1([cmd, ...l]) {
+  if (!Object.hasOwn(CMDS, cmd)) die('unknown command, see artichat help'); if (!TAKES[cmd]) return { words: l, opts: {} };
+  const [most, may = {}] = TAKES[cmd], words = [], opts = {}, no = (t) => die(`${t}: nothing is done, see artichat help`);
+  while (l.length) {
+    const x = l.shift(), n = x.slice(2); if (x === '--') { words.push(...l); break; }
+    if (!/^-./.test(x)) words.push(x); else if (!x.startsWith('--') || !Object.hasOwn(may, n)) no(`${cmd} does not know ${x} (a word that begins with a dash goes after --)`);
+    else if (Object.hasOwn(opts, n)) no(`${x} is there twice`); else if (!may[n]) opts[n] = true; else { if (!l.length || /^--/.test(l[0]) || (n === 'wait' && !/^\d+(\.\d+)?$/.test(l[0]))) no(`${x} needs ${n === 'wait' ? 'a number of seconds' : 'a word'} after it`); opts[n] = l.shift(); }
+  }
+  if (words.length > most) no(`${cmd} takes ${most ? `at most ${most} word${most > 1 ? 's' : ''}` : 'no words'}, and not ${words[most]}`); return { words, opts: { ...opts, newKey: opts['new-key'] } };
+}
+/** One command, already opened. */
 async function run(argv) {
-  const a = [...argv], take = (n) => { const i = a.indexOf(n); if (i < 0) return null; const v = a[i + 1]; a.splice(i, 2); return v; }, flag = (n) => { const i = a.indexOf(n); if (i < 0) return false; a.splice(i, 1); return true; }, own = ['send', 'group'].includes(a[0]);        // (a text may hold "--wait")
-  io.opt = own ? {} : { display: take('--display'), label: take('--label'), wait: take('--wait'), json: flag('--json'), newKey: flag('--new-key'), again: flag('--again'), notify: take('--notify') }; const f = Object.hasOwn(CMDS, a[0]) ? CMDS[a[0]] : die('unknown command, see artichat help');
-  try { await f(a.slice(1)); } catch (e) { if (!e.told) { io.err('artichat: ' + cleanQuote(e.message, 500)); io.code = 1; } }
+  const { words, opts } = known1(argv); io.opt = opts;
+  try { await CMDS[argv[0]](words); } catch (e) { if (!e.told) { io.err('artichat: ' + cleanQuote(e.message, 500)); io.code = 1; } }
   for (const x of c.alarms) if (!warned.has(x.text)) { warned.add(x.text); io.err('ALARM | ' + cleanQuote(x.text, 400).replace(/\|/g, '_')); }
 }
 const warned = new Set(), taken = new Set();
-/** The system cuts a socket's path at about 100 characters without a word: then it has a short one, from the folder's hash, in a folder that is mine alone. */
-const sock = (() => {
-  const p = join(dir, 'sock'); if (Buffer.byteLength(p) < 100) return p; const d = join(process.env.XDG_RUNTIME_DIR || tmpdir(), 'artichat-' + process.getuid()); mkdirSync(d, { recursive: true, mode: 0o700 });
-  const s = lstatSync(d); if (!s.isDirectory() || s.uid !== process.getuid() || s.mode & 0o77) { console.error('artichat: the folder ' + d + ' is not mine alone'); process.exit(1); } return join(d, createHash('sha256').update(realpathSync(dir)).digest('hex').slice(0, 24));
-})(), argv = process.argv.slice(2);
+const sock = (() => { try { return socketOf(dir); } catch (e) { console.error('artichat: ' + e.message); process.exit(1); } })(), argv = process.argv.slice(2);
 /** `artichat serve` answers on a socket in the identity's folder (0700), a line each way: {argv, stdin, cwd}, {out, err, code}, and "ok" when that has been printed. Null: nobody there. */
 const ask = (q) => new Promise((ok, no) => {
   const s = connect(sock); let b = '', on = false, got = false; s.setEncoding('utf8'); s.on('connect', () => { on = true; s.write(JSON.stringify(q) + '\n'); }); s.on('close', () => { if (on && !got) (q.argv[0] === 'check' ? ok({ again: true }) : no(new Error('artichat serve ended before it answered; see artichat tail whether it was done'))); }); s.on('error', () => { if (!on) ok(null); });
@@ -139,9 +153,10 @@ const named = (x) => { if (x.wider) seen['who/' + x.cid] = x.members; }, askId =
 const unseen = () => { let n = 0; const who = new Set(); for (const x of c.list()) { if (x.request) { if (!seen[askId(x)]) { n++; who.add(c.cardOf(x.creator)?.name); } continue; } if (!x.hushed) for (const m of x.msgs) if (!seen[m.mid] && m.from !== c.outer.iid && !['in', 'named', 'next'].includes(m.kind)) { n++; who.add(c.cardOf(m.from)?.name); } } return [n, [...who].map((w) => word(w || '?')).slice(0, 5).join(', ')]; };
 async function listen() {
   rmSync(sock, { force: true }); let busy = 0;
-  const srv = createServer((s) => {
-    const out = [], err = [], here = { out: (x) => out.push(x), err: (x) => err.push(x), code: 0, tty: false, gone: false }; let b = '', q = null, told = null; s.setEncoding('utf8'); s.on('error', () => {}); s.on('close', () => { here.gone = true; told?.(false); });
-    s.on('data', (d) => { b += d; if (b.length > 4e6) return s.destroy(); for (let i; (i = b.indexOf('\n')) >= 0;) { const l = b.slice(0, i); b = b.slice(i + 1); if (q) told?.(l === 'ok'); else { try { q = JSON.parse(l); } catch { return s.destroy(); } go(); } } });
+  const srv = createServer((s) => s.on('error', () => {}).once('data', (d) => {          // two languages on one socket, told apart by the first byte: Binson objects of programs (src/api.mjs), or a line of JSON from another artichat
+    if (d[0] === 0x40 && api) return program(s, d); if (d[0] !== 0x7b) return s.destroy();
+    const out = [], err = [], here = { out: (x) => out.push(x), err: (x) => err.push(x), code: 0, tty: false, gone: false }; let b = '', q = null, told = null; const u8 = new StringDecoder('utf8'); s.on('close', () => { here.gone = true; told?.(false); });
+    const came = (d) => { b += u8.write(d); if (b.length > 4e6) return s.destroy(); for (let i; (i = b.indexOf('\n')) >= 0;) { const l = b.slice(0, i); b = b.slice(i + 1); if (q) told?.(l === 'ok'); else { try { q = JSON.parse(l); } catch { return s.destroy(); } go(); } } }; s.on('data', came);
     const save = () => c.save().catch((e) => { err.push('artichat: could not save: ' + e.message); here.code = 1; });
     const go = () => ctx.run(here, async () => {
       busy++; here.stdin = () => q.stdin ?? ''; here.cwd = q.cwd;
@@ -150,27 +165,45 @@ async function listen() {
         const arrived = here.gone ? false : await new Promise((ok) => { told = ok; setTimeout(() => ok(false), 10_000); s.write(JSON.stringify({ out: out.join('\n'), err: err.join('\n'), code: here.code, again: here.again }) + '\n'); });
         if (arrived) { await here.arrived?.(); await save(); } else here.lost?.();
       } catch (e) { console.error('artichat: ' + e.message); here.lost?.(); } finally { busy--; s.end(); }
-    });
-  });
-  await new Promise((ok) => srv.listen(sock, ok)); return async () => { closing = true; srv.close(); rmSync(sock, { force: true }); await until(() => !busy, 30000); };
+    }); came(d);
+  }));
+  const mask = process.umask(0o177); try { srv.listen(sock); } finally { process.umask(mask); } await new Promise((ok, no) => { srv.once('listening', ok); srv.once('error', no); });          // mine alone from its first moment: who may write to it is this identity
+  if (statSync(dir).mode & 0o022) console.error(`artichat: others may write in ${dir}: chmod 700 it`); return async () => { closing = true; srv.close(); rmSync(sock, { force: true }); await until(() => !busy, 30000); };
 }
-async function stay(notify) {
+/** A program at the local API. */
+function program(s, first) {
+  const x = api.open({ write: (b) => { if (!s.destroyed) s.write(b); }, full: () => s.writableLength > 1e6, end: () => s.destroySoon() }), f = frames((o) => x.got(o)), came = (d) => { try { f(d); } catch { s.destroy(); } }; s.on('error', () => {}); s.on('close', () => x.close()); s.on('drain', () => x.drain()); s.on('data', came); came(first);
+}
+let api = null;
+async function stay(notify, lets, strangers) {
+  api = new Api(c, { load: (n) => { try { return readFileSync(join(dir, n + '.json'), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }, save: async (s, n) => put(n + '.json', s), picType, lets, strangers, log: (e) => console.error('artichat: ' + e.message) }); await api.look(); c.onchange = () => api.soon();
   await listen(); console.log('artichat serve: ' + c.me.name); let since = 0, told = 0;
-  for (;;) { await sleep(1000); if (c.lost) { console.error('artichat: ' + c.lost.message); return 1; } const [n, who] = unseen(); if (n <= told) { told = Math.min(told, n); since = 0; continue; } since ||= Date.now(); if (notify && Date.now() - since > 5000) { told = n; since = 0; execFile(notify, [`${n} new in Arti Berg Chat, from ${who}`], { timeout: 30000 }, (e) => { if (e) { console.error('notify: ' + e.message); told = 0; } }); } }
+  for (;;) { await sleep(1000); c.onchange(); if (c.lost) { console.error('artichat: ' + c.lost.message); return 1; } const [n, who] = unseen(); if (n <= told) { told = Math.min(told, n); since = 0; continue; } since ||= Date.now(); if (notify && Date.now() - since > 5000) { told = n; since = 0; execFile(notify, [`${n} new in Arti Berg Chat, from ${who}`], { timeout: 30000 }, (e) => { if (e) { console.error('notify: ' + e.message); told = 0; } }); } }
 }
 /** Has all that was written been taken by whoever reads it? (process.exit does not wait for that.) False: the reader closed before the end. */
 let broken = false; for (const s of [process.stdout, process.stderr]) s.on('error', () => { broken = true; }); const flushed = () => Promise.all([process.stdout, process.stderr].map((s) => new Promise((ok) => { if (s.destroyed || broken) return ok(); s.once('close', ok); s.write('', ok); }))).then(() => new Promise((ok) => setImmediate(() => ok(!broken))));
 const term = { out: (s) => console.log(s), err: (s) => console.error(s), stdin: () => typed, cwd: process.cwd(), code: 0, tty: true }; let code = 0, typed = null;
+/** One event to a command of the shell, on its standard input. -> null when it ended well: only then is the event done with. (It need not read it.) */
+const handled = (cmd, line) => new Promise((ok) => { const p = spawn('/bin/sh', ['-c', cmd], { stdio: ['pipe', 'inherit', 'inherit'] }); p.on('error', (e) => ok(e.message)); p.on('close', (n, sig) => ok(n === 0 ? null : sig || String(n))); p.stdin.on('error', () => {}); p.stdin.end(line); });
+/** `artichat do` and `artichat events`: the local API (src/api.mjs) in JSON, for a shell and for programs without Binson. */
+async function json([cmd, x, ...rest]) {
+  if (cmd === 'do' && rest.length) die('do takes one request, and nothing after it: nothing is done');
+  const chat = await local({ socket: sock }).catch(() => die('start `artichat serve` first: it answers this')); if (cmd === 'do') { let q; try { q = fromJson(x === '-' ? readFileSync(0, 'utf8') : x || ''); } catch { say(toJson({ error: 'field', message: 'this is no JSON of a request, like {"op":"me"}' })); io.code = 1; return chat.close(); } try { const { id, ...a } = await chat.ask(String(q.op), q); say(toJson(a)); } catch (e) { say(toJson({ error: e.code || 'field', message: e.message, left: e.left, confirmed: e.confirmed })); io.code = 1; } return chat.close(); }
+  const how = 'artichat events NAME [--all] [--each COMMAND]', at = rest.indexOf('--each'), each = at < 0 ? null : rest.splice(at, 2)[1] || die(how); if (!x || rest.some((y) => y !== '--all')) die(how);
+  for await (const e of chat.events(x, rest.includes('--all'))) { if (each && e.kind !== 'replaced') { const n = await handled(each, toJson(e) + '\n'); if (n) die(`the command ended with ${n}: event ${e.event} is not done with, and comes again at the next start`); } else say(toJson(e)); if (!(await flushed())) return; if (e.kind === 'replaced') die('another program has begun with the name ' + x); try { await chat.taken({ event: e.event }); } catch (y) { die(y.code === 'replaced' ? 'another program has begun with the name ' + x : y.message); } } die('artichat serve has gone');
+}
 await ctx.run(term, async () => {
   try {
     if (!argv.length || ['help', '--help'].includes(argv[0])) { console.log(HELP); process.exit(0); }
+    if (['do', 'events'].includes(argv[0])) { await json(argv).catch((e) => { if (!e.told) console.error('artichat: ' + e.message); term.code ||= 1; }); await flushed(); process.exit(term.code); }
+    if (argv[0] !== 'serve') known1(argv);          // here, before anybody is asked and before --again takes anything away
     if ((argv[0] === 'send' && argv[2] === '-') || (argv[0] === 'open-paper' && argv[1] === '-')) typed = readFileSync(0, 'utf8'); const t0 = Date.now(), w = argv[0] === 'check' ? argv.indexOf('--wait') + 1 : 0, waits = Number(argv[w]) || 0, again = argv[0] === 'serve' ? null : () => { if (w) argv[w] = String(Math.max(0, waits - (Date.now() - t0) / 1000)); return ask({ argv, cwd: process.cwd(), stdin: typed }); };
     let there; do { if (there) await sleep(200); there = (again && await again()) || await hold(again); } while (there?.again);          // "again": the one that listened has ended, somebody else takes over, perhaps we
     if (there) { if (there.out) console.log(there.out); if (there.err) console.error(there.err); if (!(await flushed())) process.exit(1); await there.printed(); process.exit(there.code); }          // not taken: the one that listens keeps them as new
     readSeen();
     for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { c.save().catch(() => {}).then(() => { if (argv[0] === 'serve') process.exit(0); console.error('artichat: stopped before it was done'); process.exit(s === 'SIGINT' ? 130 : 143); }); });
-    if (['new', 'link', 'open-paper'].includes(argv[0]) && argv.includes('--again') && await store.get('outer')) { try { await c.open(); die('the identity here opens: nothing is taken away'); } catch (e) { if (e.code !== 'never') throw e; } await store.clear(); }
+    if (['new', 'link', 'open-paper'].includes(argv[0]) && argv.includes('--again') && !argv.some((x) => /^--\w/.test(x) && !['--again', '--display', '--label', '--new-key'].includes(x)) && await store.get('outer')) { try { await c.open(); die('the identity here opens: nothing is taken away'); } catch (e) { if (e.code !== 'never') throw e; } await store.clear(); }
     if (!['new', 'link', 'open-paper'].includes(argv[0])) { if (!(await store.get('outer'))) die('no identity here yet: artichat new EMAIL'); await c.open(); if (!(await synced(c.tick()))) console.error('artichat: not everything could be read from the servers'); c.settle(); }
-    if (argv[0] === 'serve') code = await stay(argv[1] === '--notify' ? resolve(argv[2]) : null); else { const close = argv.includes('--wait') && argv[0] === 'check' ? await listen() : null; await run(argv); if (await flushed()) await term.arrived?.(); else { term.lost?.(); term.code = 1; } if (close) await close(); await pushed(10000); code = term.code; }
+    if (argv[0] === 'serve') { const l = argv.slice(1), [lets, strangers] = ['--accept', '--strangers'].map((w) => { const i = l.indexOf(w); if (i >= 0) l.splice(i, 1); return i >= 0; }); if (l.length && (l[0] !== '--notify' || l.length !== 2)) die('artichat serve [--notify COMMAND] [--accept] [--strangers]'); code = await stay(l.length ? resolve(l[1]) : null, lets, strangers); } else { const close = argv.includes('--wait') && argv[0] === 'check' ? await listen() : null; await run(argv); if (await flushed()) await term.arrived?.(); else { term.lost?.(); term.code = 1; } if (close) await close(); await pushed(10000); code = term.code; }
   } catch (e) { if (!e.told) console.error('artichat: ' + cleanQuote(e.message, 500) + (e.code === 'never' ? '. Do artichat new or artichat link once more, with --again: it takes away what is left here' : '')); code = term.code || 1; } finally { if (c.me && !c.gone) await c.save().catch((e) => { console.error('artichat: could not save: ' + e.message); code = 1; }); c.stop(); await flushed(); process.exit(code); }
 });

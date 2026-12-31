@@ -275,6 +275,7 @@ The time is in milliseconds. `after` names up to 8 earlier messages that the sen
 | leave | "I want to leave"; the creator's app then makes a new generation | members |
 | card | my new card | about the sender only |
 | check1, 2, 3 | comparing with 4 digits (11) | members |
+| call | a voice call: its beginning, its answer, its end (9.12) | members |
 
 The body is the text itself for `text`, empty for `card`, and JSON for the others but `leave`, where it is not looked at. **Data** is what is bytes by nature, as it is:
 
@@ -401,6 +402,33 @@ AE(kdf(key, "file"), bytes, lp(u64 i, u64 n))
 
 The message has the name, type and size, the key, H("file", all bytes), and the server that had it first. The file goes to one server, chosen at random among those that answer, and then to the other in the background. An upload that was broken off goes on at the `end` of the box (18.2).
 
+### 9.12 Calls
+A voice call is between two people in a conversation of two without a title, where both have said yes. The messages of kind `call` begin and end it; the sound goes by WebRTC (ICE, DTLS-SRTP, Opus) beside them, always by a relay.
+
+| `is` | From | Fields beside `id` |
+|---|---|---|
+| offer | who calls | `till`: when the ringing stops; `r`: {at, user, word}, the relay's home server and a pass (18.5); `w` |
+| answer | the other one | `w` |
+| no, end, lost | either | none |
+
+`id` is 16 random bytes in base64url, the same in all messages of a call. `w` is one side of the line: `u` and `p` (name and password of ICE), `f` (SHA-256 fingerprint of the DTLS certificate, in capitals with colons), `o` (the number that stands for Opus, 96 to 127) and `c`, 1 to 8 places at the relay, each `FOUNDATION 1 udp PRIORITY ADDRESS PORT typ relay` and nothing after it. ADDRESS is an IP address in numbers, never a name.
+
+- **What binds the sound to the persons** is that `f` lies in a signed and encrypted message: a relay or a server in between that puts in its own key has another fingerprint, and the line does not open.
+- **Nothing of it goes to the browser as it came.** Each field must have the form above, sign by sign; the description of the call (SDP) is made by the reader, always the same: one stream of sound, Opus, with a constant number of bits (`cbr=1`), since a varying one tells something of what is said. Each place gets `raddr 0.0.0.0 rport 0`: the standard wants an address there, and the real one is not told.
+- **The relay** is at port 3478 of the host in `r.at`, and `r.at` must be a home server in the card of the one who calls, and also a home server of the one who is asked or a server of this conversation. Else the call is not answered. The card alone is not enough, for whoever calls writes it: they could name any address, and see from where the answer comes. The price: somebody without a home server in common with me cannot call in a conversation that I began. Both use the pass in the offer, for the relay lets only its own places reach each other (18.5). No address of a device is in a message. Whoever answers shows theirs to the server with the relay, and to nobody else: a server that their app talks with anyhow. In a conversation that the caller began, that may be the caller's own.
+- **Ringing** lasts 45 s. `till` is in the time of the home servers: each app asks its own (`now` in `info`) how far its clock is from theirs. If they do not agree on whether it is ahead or behind, it counts as right; else the smaller difference counts. (When only one of them answers, and its time is wrong, calls do not ring until it is right or the other one is back.) An offer that is read after `till`, or whose `till` is more than 90 s ahead, does not ring.
+- **What counts**: an answer only from the one who was asked; a `no`, `end` or `lost` from either, after which nothing more counts for that id, except that a `no` or `end` counts more than a `lost`. The times of the messages play no part in this, for they are by each one's own clock: an answer or an end counts also when its time is before the offer's. A call that has been answered and that nobody has ended is over 4 hours after `till`.
+- **Who may call**: only somebody who is in the newest list of the conversation. An offer by an older list, from one who has been taken out, does not ring.
+- **Blocked.** Whoever blocks somebody during a call, or while it rings, ends it first, with the same word as End or Decline.
+- **Both call at once**: of two offers that ring at the same time the one with the lower id counts, for both. The app whose offer does not count sends `end` for it, and the other call rings there. It is not answered by itself: a microphone opens only when its owner has pressed a button for it.
+- **More than one device.** All devices of the one who is asked ring. When one has answered, the others stop. If two answer at the same moment, the one who calls uses the answer that their app reads first, and the line of the other device does not open. An app gives up a line that has not opened 20 s after the answer, and shuts the microphone; the browser does not always say that it failed. On the side of the one who was asked it then goes out without a word, for the call may go on at another device; the app of the one who called sends `end`. (The two can also get in each other's way, so that the line opens to neither: then all give up, and the one who called may call again.) A device that cannot take the call, having no microphone, says so to its owner and sends nothing: another one may answer. If one device ends the call before it has read that another one has answered, the call ends for all.
+- **The one who calls** sends `end` when nobody has answered within 45 s. An answer that comes after `till` and before that `end` counts.
+- **The line breaks** in a call that was on, for example when a phone goes from Wi-Fi to the mobile network. The app that notices it sends `lost` and not `end`: nobody has hung up. The app of the one who called then calls again by itself, with a new id, new keys and a new pass (one for all the tries, unless its server is down), and tries for 45 s until the other one answers. The other one answers as always. If an `end` for the old call is read before the answer, it stops: they had hung up. It stops too when there has been a call in the conversation that it did not know when the line of the old one opened, and when the other one has been blocked. It has read the conversation before it calls again, for that call may have been on another device.
+- `o` in the offer is used in both directions.
+- An app may offer a call only when it has read something from the other one in the conversation: at some time: before that it does not know that they have accepted, and nobody would hear it ring.
+
+An app that does not know the kind passes over it (9.4): it does not ring, and the one who calls hears that nobody answered.
+
 ## 10. The self store: what my devices share
 A box at each home server, open with a session token. Entries are AE(`self`, pad(JSON {k, v, t}), "self"). They are not signed: whoever has R can write valid ones, and nobody else.
 
@@ -495,6 +523,8 @@ We know these and have accepted them for now.
 19. **The 8 digits can be talked out of somebody.** Whoever gets the owner to read them out, by saying that they are from support for instance, and to say yes to the question after it, adds a device of their own to the identity. The app says beside the digits "Give them to nobody else", and asks, with the name that the new device gives itself, before it is added: "It will see all your conversations and can block your other devices." The protocol cannot tell who is asking.
 20. **After an unblock** they are not told what of mine has changed meanwhile. If I have moved to other servers or changed my name while they were blocked, their app keeps my old card until I send a new one the next time that I change it, and what they begin goes to the servers that I have left.
 21. **The number of unread messages can be too high.** If one device of mine has lines about members that another one never got, because that other one was away until they had been deleted at the servers, and I read on that other one, the lines count as unread on the first until the conversation is opened there, and again after each time that I read on the other. A real message is never left out of the number because of its age.
+22. **A call is not post-quantum.** Its keys are agreed by DTLS with elliptic curves, so whoever records the sound today and has a quantum computer one day can hear it. The fingerprints go by the messages, so nobody can put themselves in between today without breaking those. The relay sees both network addresses, when a call is, how long, and no sound. The home server that gives the pass knows whose it is, and when it was given can be read from the pass: so whoever has both can tell whose call each line at the relay is.
+23. **Somebody with an identity can fill a relay.** From one network address they get 40 passes an hour, for 12 places each, and the relay has 700. So in the second hour all of them can be taken, and then no new call gets a place there. The app goes to the next home server that has a relay. The messages are not touched.
 
 ## 15. Known faults, and where we would look first
 **Faults that we know and have not mended,** or only in part. They have been made to happen with the program's own code.
@@ -618,7 +648,7 @@ Both `error` and `message` are always there. An error that does not have this fo
 | nodevice | the server knows the identity, but not the device; or the passcode is wrong (17.8) | | tells its owner |
 | blocked | the device is blocked | proof, word, pk (17.6) | checks them (7.4) |
 | wait | too many wrong passcodes | left: ms until the next try | tells its owner |
-| slow | too many of this kind from this network address | | tries later |
+| slow | too many of this kind from this network address; with `relay`, also for this identity | | tries later |
 | full | no room: in the inbox, at the server, or for this network address today | | tries later |
 | broken | something has gone wrong at the server itself, and not with the request | | tries later, as with `full` |
 | known | the identity is registered here already | | |
@@ -756,7 +786,8 @@ answer: {
   "url": "", "url-info": {"doc": "at most 300 bytes of UTF-8: this server's own address"},
   "now": 0, "now-info": {"doc": "the server's clock, in ms since 1970"},
   "low": 0, "low-info": {"doc": "the lowest version of the wire that this server speaks"},
-  "high": 0, "high-info": {"doc": "the highest one"}
+  "high": 0, "high-info": {"doc": "the highest one"},
+  "calls": true, "calls-info": {"optional": true, "doc": "true: a relay for calls stands beside this server (18.5)"}
 }
 ```
 The request is at most 100,000 bytes and 2,000 values.
@@ -1338,6 +1369,27 @@ answer: {}
 The request is at most 100,000 bytes and 2,000 values.
 <!-- end -->
 
+### 18.5 A pass for the relay of calls
+A home server can have a relay (TURN) beside it, at port 3478 of the same host, that shares a secret with it.
+
+**relay**: a pass for it, for one call. A server without a relay answers with an empty object. `user` is `END:RANDOM`: when it ends in seconds since 1970, and 9 random bytes in base64url. `word` is the HMAC-SHA1 of `user` with the shared secret, in base64: what coturn calls `use-auth-secret`. The pass says nothing of who has it. A place that has been taken with it can be kept after its end. An identity gets at most 20 passes in an hour, and a network address at most 40, whoever asks from it; then `slow`. The server forgets who asked when the hour is over. An app that gets no place with a pass, for the relay is full or dead, asks the next of its home servers. `info` says with `calls` that there is a relay.
+
+The relay must refuse every other machine as the other end (with coturn `denied-peer-ip` for all addresses and `allowed-peer-ip` for its own): else it is a way into the network it stands in.
+
+<!-- fields relay -->
+```
+request: {
+  "token": 0x, "token-info": {"doc": "32 bytes: the session"}
+}
+answer: {
+  "user": "", "user-info": {"optional": true, "doc": "at most 100 bytes of UTF-8: the name in the pass; not there when there is no relay"},
+  "word": "", "word-info": {"optional": true, "doc": "at most 100 bytes of UTF-8: the word that belongs to it"},
+  "left": 0, "left-info": {"optional": true, "doc": "how long a place can be taken with it, in seconds"}
+}
+```
+The request is at most 100,000 bytes and 2,000 values.
+<!-- end -->
+
 ## 19. The card directory
 It is a server of its own, with its own address. It knows no sessions and no signed requests: a card is signed by its owner.
 
@@ -1516,6 +1568,7 @@ Bodies of messages, in JSON, and data; what is bytes in the JSON is base64url:
 | file, apart | {name, type, size, key, sum, at}: size 1 or more, sum = H("file", all bytes), at: the server that had it first | |
 | card | empty | the card |
 | check1, check2, check3 | {run, Ya}; {run, Yb, B}; {run, A} | |
+| call | {id, is: "offer", till, w, r}; {id, is: "answer", w}; {id, is: "no"}; {id, is: "end"}; {id, is: "lost"} (9.12) | |
 
 ## Appendix B. All labels
 | Used in | Labels |

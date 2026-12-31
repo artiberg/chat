@@ -2,6 +2,7 @@
 import * as P from './prims.mjs';
 import { split, combine, other } from './shamir.mjs';
 import { likeAddress } from './names.mjs';
+import { callOk } from './calls.mjs';
 import { ed25519 } from '@noble/curves/ed25519.js';
 const { lp, unlp, H, kdf, u64, num, str, eq, b64u, unb64u, concatBytes } = P;
 
@@ -76,6 +77,8 @@ export function encryptTo(pk, label, m) { const { ct, ss } = P.kem.encaps(pk); r
 export function decryptWith(kp, label, b) { const [ct, box] = unlp(b, 2); return P.decrypt(kdf(P.kem.decaps(ct, kp.secretKey), label, H(ct, kp.publicKey)), box, new Uint8Array(0)); }
 
 // ---------- conversation (SPEC 5) ----------
+/** 32 bytes for a text: the name of a line that the app has made itself, for the local API. */
+export const lineId = (s) => H('line', s);
 export const cidOf = (creator, r) => H('cid', creator, r);
 // A box's address commits to who may read it (rcap) and to the key that signs what is put in it: a server learns rcap and the public key, never the right to append elsewhere.
 export const boxAddr = (rh, wpk) => H('box', rh, wpk), readHash = (rcap) => H('box read', rcap);
@@ -133,7 +136,7 @@ export function openMsg(b, blob) {
 /** Vowel signs belong to addresses in Hindi, Thai and more; a loose accent on a Latin letter does not (an i with one more dot looks like an i). */
 export const isEmail = (n) => n.length <= 80 && !/[\u0300-\u036f]/.test(n) && /^[\p{L}\p{N}._%+~=&'*/!#$?^`{}][\p{L}\p{M}\p{N}._%+~=&'*/!#$?^`{}-]*@[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*(\.[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*)+$/u.test(n);
 /** The kinds that this version knows. Another one is of a newer version: it is passed over, and is not missing. */
-export const KINDS = ['text', 'file', 'head', 'next', 'leave', 'card', 'check1', 'check2', 'check3'];
+export const KINDS = ['text', 'file', 'head', 'next', 'leave', 'card', 'check1', 'check2', 'check3', 'call'];
 /** Is the body of a message what its kind says? What does not fit is thrown away when it is read, so nothing later has to ask. */
 export function bodyOk(kind, body) {
   if (kind === 'text') return body.length > 0 && body.length <= 20_000; if (kind === 'leave') return true;
@@ -142,7 +145,7 @@ export function bodyOk(kind, body) {
   if (kind === 'head') return s(b.box, 50) && s(b.title, 200) && k32(b.kc) && s(b.by, 20_000) && Array.isArray(b.list) && b.list.length <= MOST && b.list.every((x) => Array.isArray(x) && x.length === 3 && x.every(k32)) && new Set(b.list.map((x) => x[0])).size === b.list.length;
   if (kind === 'next') return Number.isSafeInteger(b.g) && Array.isArray(b.out) && b.out.length <= MOST && b.out.every(k32) && (b.again === 1 ? b.keys === undefined : (Array.isArray(b.keys) && b.keys.length <= MOST && b.keys.every((x) => s(x, 3000))));
   if (kind === 'file') { if (!s(b.name, 120) || !s(b.type, 80) || !Number.isSafeInteger(b.size) || b.size < 0 || b.size > MAX_FILE) return false; if (b.data !== undefined) { try { return s(b.data, 40_000) && unb64u(b.data).length === b.size; } catch { return false; } } return b.size > 0 && k32(b.key) && k32(b.sum) && s(b.at, 200); }
-  if (kind === 'check1') return s(b.run, 30) && k32(b.Ya); if (kind === 'check2') return s(b.run, 30) && k32(b.Yb) && k32(b.B); if (kind === 'check3') return s(b.run, 30) && k32(b.A);
+  if (kind === 'check1') return s(b.run, 30) && k32(b.Ya); if (kind === 'check2') return s(b.run, 30) && k32(b.Yb) && k32(b.B); if (kind === 'check3') return s(b.run, 30) && k32(b.A); if (kind === 'call') return callOk(b);
   return false;
 }
 

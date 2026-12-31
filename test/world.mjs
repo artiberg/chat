@@ -1,7 +1,7 @@
 // Servers in memory, clients on them; servers can be down, slow, reset to an old copy, or changed by a test (hook).
 import { p256 } from '@noble/curves/nist.js'; import { Server } from '../src/server.mjs';
 import { Cards } from '../src/cards.mjs';
-import { Client } from '../src/client.mjs'; import { edge, up } from '../src/edge.mjs'; import { direct } from './direct.mjs'; import { encode } from '../src/binson.mjs'; import { b64u } from '../src/prims.mjs'; import { refusal } from '../src/says.mjs';
+import { Client } from '../src/client.mjs'; import { edge, up } from '../src/edge.mjs'; import { direct } from './direct.mjs'; import { encode } from '../src/binson.mjs'; import { b64u } from '../src/prims.mjs'; import { refusal } from '../src/says.mjs'; import { readCard } from '../src/proto.mjs';
 /** One request to a server in memory, as it goes over the net: through the edge, the bytes and the table. ids are text, as inside the app. */
 export const call = (s, op, body, ip = 'here') => edge((u, o, b) => direct(s, o, b, ip), s instanceof Cards ? s.url : undefined)(s.url, op, body);
 /** The args of a signed request, as they are signed: bytes, here as text. */
@@ -26,7 +26,9 @@ export class World {
   /** How many blobs of conversations a server has (not the self stores, the inboxes, or the cards). */
   talk(url) { const no = new Set(this.clients.flatMap((c) => [...c.gidx].filter(([, [, g]]) => g.cards).map(([k, [v, g]]) => Buffer.from(c.cap(v, g).addr).toString('base64url')))); return this.s.get(url).sql("SELECT addr FROM blobs WHERE addr NOT LIKE '%:%' AND length(data)>0").all().filter((r) => !no.has(r.addr)).length; }
   store() { const m = new Map(); return { m, get: async (k) => m.get(k) ?? null, set: async (k, v) => { m.set(k, v); }, many: async (l) => { for (const [k, v] of l) m.set(k, v); }, keys: async (p) => [...m.keys()].filter((k) => k.startsWith(p)), clear: async () => m.clear() }; }
-  client(o = {}) { const c = new Client({ net: this.net, cards: CARDS, store: o.store || this.store(), scryptN: 2 ** 10, copyWait: [50, 300], poll: 400, log: (...a) => { if (this.verbose) console.log('   ', ...a); }, ...o }); if (!this.asks) c.stranger = () => undefined; this.clients.push(c); return c; }          // asks: as the app is, a stranger's group waits (test_asks); the other tests are older, and let it come as a question
+  client(o = {}) { const c = new Client({ net: this.net, cards: CARDS, store: o.store || this.store(), scryptN: 2 ** 10, copyWait: [50, 300], poll: 400, log: (...a) => { if (this.verbose) console.log('   ', ...a); }, ...o }); this.clients.push(c); return c; }
+  /** They are contacts of each other, as after a look-up on both sides: a group from somebody who is none waits at the server. */
+  know(...l) { for (const c of l) for (const d of l) if (c !== d) c.addContact(readCard(d.cardBytes), 'lookup'); }
   stop() { for (const c of this.clients) { c.stop(); clearTimeout(c.saveT); } }
 }
 export async function until(f, what, ms = 8000) { const t = Date.now(); for (;;) { let v; try { v = await f(); } catch { v = false; } if (v) return v; if (Date.now() - t > ms) throw new Error('waited in vain: ' + what); await sleep(20); } }

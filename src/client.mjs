@@ -3,6 +3,7 @@ import { nameKey, labelOf } from './names.mjs'; import { encode } from './binson
 import * as P from './prims.mjs';
 import * as M from './proto.mjs';
 import * as C from './cpace.mjs';
+import { callNow, callsOf, callOk, RINGS } from './calls.mjs';
 import { p256 } from '@noble/curves/nist.js';
 const { b64u, unb64u, H, lp, kdf, eq, hex, u64 } = P;
 const te = (s) => new TextEncoder().encode(s), J = JSON.stringify, parse = (s) => { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,12 +36,12 @@ const OWNER = new Set(['add', 'block', 'drop', 'unlock']);          // these car
 const answered = new Map();          // how many slots this page has answered for a name and digits: of all clients, for the page makes a new one at each try
 export class Client {
   constructor({ net, store, cards = null, now = Date.now, onchange = () => {}, log = () => {}, scryptN = 2 ** 17, copyWait = [5000, 30000], ringWait = [3000, 25000], poll = 25000, tendMs = 300_000 }) {
-    Object.assign(this, { net, store, cardsUrl: cards, now, log, N: scryptN, copyWait, ringWait, pollMs: poll, tendMs }); this.onchange = onchange; this.naps = new Set(); this.srvDays = new Map(); this.heardAt = performance.now(); this.aloneMs = 60_000;
+    Object.assign(this, { net, store, cardsUrl: cards, now, log, N: scryptN, copyWait, ringWait, pollMs: poll, tendMs }); this.relays = new Set(); this.onchange = onchange; this.naps = new Set(); this.srvDays = new Map(); this.heardAt = performance.now(); this.aloneMs = 60_000;
     this.me = null; this.running = false; this.tokens = new Map(); this.status = new Map(); this.aborts = new Map(); this.alarms = []; this.busy = new Map(); this.kicks = new Map(); this.links = null; this.dirty = new Set(); this.gidx = new Map(); this.ver = new Map(); this.views = new Map();
   }
   /** Something changed: in conversation `cid`, or (without it) in the rest. Saved soon; seldom while saving takes long. */
   changed(cid) { this.later(cid); this.onchange(); }
-  later(cid, most = 5000) { this.dirty.add(cid || 'inner'); const ms = Math.min(most, Math.max(200, 10 * (this.saveMs || 0))), due = performance.now() + ms; if (this.saveT && due >= this.saveDue) return; clearTimeout(this.saveT); this.saveDue = due; this.saveT = setTimeout(() => { this.saveT = null; this.save().catch((e) => this.alarm('What has come could not be stored on this device: ' + e.message)); }, ms); }
+  later(cid, most = 5000) { this.dirty.add(cid || 'inner'); const ms = this.raw?.size ? 20 : Math.min(most, Math.max(200, 10 * (this.saveMs || 0))), due = performance.now() + ms; if (this.saveT && due >= this.saveDue) return; clearTimeout(this.saveT); this.saveDue = due; this.saveT = setTimeout(() => { this.saveT = null; this.save().catch((e) => this.alarm('What has come could not be stored on this device: ' + e.message)); }, ms); }
   /** What is half written in a conversation: kept encrypted with the rest, on this device only. Without TEXT: what is kept. */
   draft(cid, text) { const d = this.S.drafts ||= {}; if (text === undefined || text === (d[cid] || '')) return d[cid] || ''; if (text) d[cid] = text; else delete d[cid]; this.later(undefined, 500); return text; }          // soon, on a slow device too: a page that is loaded again takes with it what is not stored
   /** about: what it is about, so that it can be taken back when that has been put right. */
@@ -69,10 +70,11 @@ export class Client {
   /** Stored in parts, all in one go: each conversation with its boxes, and the rest. Only parts that changed. */
   save() { return this.saveQ = (this.saveQ || Promise.resolve()).catch(() => {}).then(() => this.save1()); }
   async save1() {
-    if (!this.me || this.gone) return; const t = Date.now(), d = [...this.dirty], out = []; this.dirty.clear(); const { convs, boxes, ...rest } = this.S, part = (k, v) => out.push([k, P.encrypt(this.me.local, te(J(v)), te(k))]);
+    if (!this.me || this.gone) return; const t = Date.now(), d = [...this.dirty], raw = [...(this.raw || [])], out = []; this.dirty.clear(); const { convs, boxes, ...rest } = this.S, part = (k, v) => out.push([k, P.encrypt(this.me.local, te(J(v)), te(k))]);
     for (const cid of d) if (cid !== 'inner' && convs[cid]) part('c/' + cid, { c: convs[cid], boxes: Object.fromEntries(convs[cid].gens.flatMap((g) => [g.key, ...(g.head ? [this.cardBox(convs[cid], g).key] : [])]).filter((k) => boxes[k]).map((k) => [k, boxes[k]])) });
     part('inner', { ...rest, boxes: { self: boxes.self, inbox: boxes.inbox } });
-    try { await this.store.many(out); } catch (e) { for (const x of d) this.dirty.add(x); throw e; } this.saveMs = Date.now() - t;
+    try { await this.store.many(out); } catch (e) { for (const x of d) this.dirty.add(x); if (raw.length && !this.saveT) this.saveT = setTimeout(() => { this.saveT = null; this.save().catch(() => {}); }, 3000); throw e; } this.saveMs = Date.now() - t;
+    if (raw.length) { for (const x of raw) this.raw.delete(x); for (const u of this.servers()) this.kick(u); }
   }
   async load() {
     this.S = this.fresh(); const get = async (k) => { const b = await this.store.get(k); if (!b) return null; try { return JSON.parse(new TextDecoder().decode(P.decrypt(this.me.local, b, te(k)))); } catch { this.alarm('A part of the local copy could not be read: it is fetched again from the servers.'); return null; } };
@@ -322,7 +324,7 @@ export class Client {
     if (J(c.servers) !== J(this.outer.servers)) { const fresh = c.servers.filter((u) => !this.outer.servers.includes(u)); const was = this.outer.servers; this.S.home ||= was; this.outer.servers = c.servers; for (const u of was) if (!c.servers.includes(u) && this.S.self['old/' + u]?.v.s !== 'left') this.setSelf('old/' + u, { s: 'left', at: this.now() });          // noted here too: of two moves at the same moment one loses, and nobody else knows where that one had been
        this.devs = {}; for (const u of fresh) { const d = this.outer.d[u]; if (d?.now) this.outer.d[u] = { next: d.now }; }          // back at a server I had left: its half may be gone, so mine there is only a try until it has been seen to fit; and
       // (a list from before the move would say that my other devices have halves where they have none)
-      if (this.S.self['card/' + this.outer.iid]) for (const [k, e] of Object.entries(this.S.self)) { const blob = P.encrypt(this.me.self, P.pad(te(J({ k, v: e.v, t: e.t }))), te('self')), h = bh(blob), b = this.box('self'); b.have[h] = []; b.todo[h] = { blob: b64u(blob), to: fresh }; }          // each of my devices: one may know what the others have not heard
+      if (this.S.self['card/' + this.outer.iid]) for (const [k, e] of Object.entries(this.S.self)) { const blob = P.encrypt(this.me.self, P.pad(te(J({ k, v: e.v, t: e.t }))), te('self')), h = bh(blob), b = this.box('self'); b.have[h] = []; b.todo[h] = this.fresh1({ blob: b64u(blob), to: fresh }); }          // each of my devices: one may know what the others have not heard
       this.saveOuter().catch((e) => this.alarm(e.message)); if (this.running) this.restart(); }
   }
   // ---------- a move that another device made (SPEC 9) ----------
@@ -504,9 +506,16 @@ export class Client {
   } finally { this.pushing = null; if (news) this.onpush?.(); } })(); }
   /** A server says that it does not know these names: it has lost them. At most every five minutes. */
   unrung(u, ids) { for (const [d, v] of this.ringers()) if (!this.goneIds?.has(v.id) && this.S.pushAt?.[d]?.[u] && ids.includes(this.ringId(v.id, u))) { const k = d + u, m = this.unrungAt ||= new Map(); if (this.now() - (m.get(k) || 0) < 300_000) continue; m.set(k, this.now()); delete this.S.pushAt[d][u]; this.pushAll(); } }
+  /** What my home servers say of themselves: how far my clock is from theirs, and which of them has a relay for calls. ahead: only as much as they agree on, so that one with a wrong clock does not move it. */
+  async askInfo() {
+    this.infoAt = performance.now(); const l = (await Promise.all(this.outer.servers.map(async (u) => { const t = this.now(), r = await this.net(u, 'info', {}).catch(() => null); if (!r) return null; if (r.calls) this.relays.add(u); else this.relays.delete(u); return Number.isFinite(r.now) ? Math.round((this.now() + t) / 2 - r.now) : null; }))).filter((d) => d !== null);
+    if (l.length) this.ahead = l.every((d) => d > 0) || l.every((d) => d < 0) ? l.sort((a, b) => Math.abs(a) - Math.abs(b))[0] : 0; return l;
+  }
+  /** Can one call from here? If no relay is known, the servers are asked again, once a minute at most: they may have been away. */
+  hasRelay() { if (!this.relays.size && this.running && performance.now() - (this.infoAt || -60_000) > 60_000) this.askInfo().then(() => { if (this.relays.size) this.onchange(); }, () => {}); return this.relays.size > 0; }
   /** Two servers that agree know the time better than I do. Only told: a server must not set my clock. */
   async checkClock() {
-    const l = (await Promise.all(this.outer.servers.map(async (u) => { const t = this.now(), { now } = await this.net(u, 'info', {}).catch(() => ({})); return Number.isFinite(now) ? Math.round((this.now() + t) / 2 - now) : null; }))).filter((d) => d !== null);
+    const l = await this.askInfo(); if (this.relays.size) this.onchange();
     if (l.length && this.running && (l.every((d) => d > 180_000) || l.every((d) => d < -180_000))) this.alarm(`The clock of this device is about ${Math.round(Math.abs(l[0]) / 60_000)} minutes ${l[0] > 0 ? 'ahead' : 'behind'}. Messages come in the wrong order until it is right.`);
   }
 
@@ -530,7 +539,7 @@ export class Client {
   }
   /** They are not told, and in groups with others we still see each other. What they begin from now on is taken away unseen. */
   shun(iid, yes) {
-    if (iid === this.outer.iid || yes === this.isShut(iid)) return;
+    if (iid === this.outer.iid || yes === this.isShut(iid)) return; if (yes) for (const c of Object.values(this.S.convs)) { const k = this.callIn(c.cid); if (k && this.current(c).head.members.includes(iid)) this.callEnd(c.cid, k.id); }          // a call ends first, as with End or Decline: else the line would stay open at their side
     // (a group of theirs whose list has not been read yet stays when I was answering there; a group of mine, or of a third person, where only they are left one day, is not theirs to take away; theirs first, if there are more than an entry may hold)
     const l = !yes ? [] : Object.values(this.S.convs).filter((c) => { const m = this.current(c)?.head.members; if (!m) return c.creator === iid && !!c.gens.at(-1)?.title && this.answered(c); return m.includes(iid) && !this.out(c) && !this.iLeft(c) && m.some((i) => i !== iid && i !== this.outer.iid) && (c.creator !== iid || this.answered(c)); });
     this.setSelf('block/' + iid, { yes, stay: l.sort((a, b) => (b.creator === iid) - (a.creator === iid)).map((c) => c.cid).slice(0, 200) }); this.ensure(true);
@@ -573,7 +582,7 @@ export class Client {
   put(url, cap, blobs, days = blobs.map(() => [M.LIVES, 0]), ring = {}, o) { return this.net(url, 'append', { rh: b64u(cap.rh), wpk: b64u(cap.wpk), blobs, sigs: blobs.map((s) => b64u(M.signBlob(cap, unb64u(s)))), days: days.map(([n, k], i) => [n, k, b64u(M.signDays(cap, unb64u(blobs[i]), n, k))]), ...ring }, o); }
   genOf(key) { return this.gidx.get(key) || []; }
   /** A blob of mine for a box: to every server of the box, until each has it. */
-  post(key, blob, ring, keep) { const b = this.box(key), h = bh(blob); if (keep) this.must = true; b.have[h] ||= []; b.todo[h] = { blob: b64u(blob), to: [...this.serversOf(key)], keep: keep ? 1 : 0, at: this.today(), own: Math.floor(this.now() / DAY), ...(ring ? { ring: this.now() } : {}) }; for (const u of this.serversOf(key)) this.kick(u); this.changed(this.genOf(key)[0]?.cid); return h; }
+  post(key, blob, ring, keep) { const b = this.box(key), h = bh(blob); if (keep) this.must = true; b.have[h] ||= []; b.todo[h] = { blob: b64u(blob), to: [...this.serversOf(key)], keep: keep ? 1 : 0, at: this.today(), own: Math.floor(this.now() / DAY), ...(ring ? { ring: this.now() } : {}) }; this.fresh1(b.todo[h]); for (const u of this.serversOf(key)) this.kick(u); this.changed(this.genOf(key)[0]?.cid); return h; }
   /** A new list has come, or its cards: what waits under an old one goes now, and not at the next round, which may be half a minute away. */
   stir() { if (Object.values(this.S.boxes).some((b) => Object.keys(b.todo).some((h) => !b.have[h]?.length))) for (const u of this.servers()) this.kick(u); }
   kick(url) { const k = this.kicks.get(url); if (k) k(); else (this.missed ||= new Set()).add(url); }
@@ -647,7 +656,7 @@ export class Client {
   }
   /** The list has changed since I wrote: the same words, with the same time, for those who are there now. */
   /** Written to one person (a chat of two without a title), and that person has put others in since: it is mine to say if they are to read it. */
-  joined(c, g, to, m) { return c.creator !== this.outer.iid && g.head?.members.length === 2 && (!g.head.title || m?.solo) && to.head?.members.length > 2; }
+  joined(c, g, to, m) { if (m?.only && to.head?.members.some((i) => !g.head?.members.includes(i))) return true; return c.creator !== this.outer.iid && g.head?.members.length === 2 && (!g.head.title || m?.solo) && to.head?.members.length > 2; }
   /** Written on this device after I had left on another one, which this one did not know: it does not go. What I wrote before I left does. */
   afterBye(c, h) { if (!this.iLeft(c)) return false; const m = Object.values(c.msgs).find((y) => y.h === h && said(y)), t = Math.min(...this.leftAt(c, this.view(c), this.outer.iid, this.current(c).g).map((y) => y.t)); return !!m && m.t > t; }
   carry(key) {
@@ -659,14 +668,14 @@ export class Client {
     if (to && this.iLeft(c)) { if (this.allRead(g) && this.homeRead()) for (const [h, x] of Object.entries(b.todo)) if (x.keep === 0 && !b.have[h]?.length && !this.flying?.has(h) && (to !== g || this.afterBye(c, h))) stays(h, 'left'); return; }
     if (!to || to === g || !(to.g > g.g || (to.g === g.g && g.head)) || !this.allRead(g) || !this.allRead(to) || !this.heard(c)) return;          // (heard: I have said no to them, here or on another device of mine: then nothing of mine goes there)
     for (const [h, x] of Object.entries(b.todo)) if (x.keep === 0 && !b.have[h]?.length && !this.flying?.has(h)) {
-      const m = Object.values(c.msgs).find((y) => y.h === h && said(y)); if (!m) continue; if (this.joined(c, g, to, m)) { stays(h, 'more'); continue; } const solo = m.solo || (g.head?.members.length === 2 && !g.head.title); let id; try { id = this.send(c.cid, m.kind, m.body, undefined, m.t); } catch { return; } this.must = true; if (solo) c.msgs[id].solo = true;          // stored before it goes: else the old one would be carried again when the app is opened after a kill
-      for (const j of this.S.jobs || []) if (j.mid === m.mid) j.mid = id; const had = !!c.deleted; delete b.todo[h]; delete b.have[h]; if (id === m.mid) g.tips = g.tips.filter((y) => y !== id); else this.forget(c, m); c.deleted = had; this.touch(c);          // the same id: between two lists with the same number, made at once by two devices of mine. The new one has taken its place already
+      const m = Object.values(c.msgs).find((y) => y.h === h && said(y)); if (!m) continue; if (this.joined(c, g, to, m)) { stays(h, 'more'); continue; } const solo = m.solo || (g.head?.members.length === 2 && !g.head.title); let id; try { id = this.send(c.cid, m.kind, m.body, undefined, m.t); } catch { return; } this.must = true; if (solo) c.msgs[id].solo = true; if (m.only) c.msgs[id].only = m.only;          // stored before it goes: else the old one would be carried again when the app is opened after a kill
+      for (const j of this.S.jobs || []) if (j.mid === m.mid) j.mid = id; if (id !== m.mid) c.msgs[id].was = [...(m.was || []), m.mid]; const had = !!c.deleted; delete b.todo[h]; delete b.have[h]; if (id === m.mid) g.tips = g.tips.filter((y) => y !== id); else this.forget(c, m); c.deleted = had; this.touch(c);          // the same id: between two lists with the same number, made at once by two devices of mine. The new one has taken its place already
     }
   }
   /** A change that has several parts (who is in a group: the entry for my devices, the list, the invitations) is stored here before the first of them goes out: if the app is killed in between, the rest goes when it is
    *  opened again. Else the list would say that somebody is in, and nobody would ever invite them. A text is one part, and waits for nothing. */
   async saveFirst() {
-    if (this.must) { this.must = false; const p = this.save().catch((e) => this.log('save', e.message)); this.mustQ = new Promise((ok) => { const t = setTimeout(() => { this.alarm('This device does not answer when something is to be stored on it. What you write is sent, but it may be gone from here when the page is closed.'); ok(); }, this.saveWait ?? 5000); p.then(() => { clearTimeout(t); ok(); }); }); }          // a store that hangs: some seconds, no more
+    if (this.must) { this.must = false; const p = this.save().catch((e) => this.log('save', e.message)); this.mustQ = new Promise((ok) => { const t = setTimeout(() => { this.alarm('This device does not answer when something is to be stored on it. ' + (this.diskFirst ? 'Nothing leaves before it is stored.' : 'What you write is sent, but it may be gone from here when the page is closed.')); ok(); }, this.saveWait ?? 5000); p.then(() => { clearTimeout(t); ok(); }); }); }          // a store that hangs: some seconds, no more
     await this.mustQ;
   }
   /** A time to try again, at most an hour from now: a clock that was a year ahead must not make it a year. */
@@ -695,9 +704,9 @@ export class Client {
         this.changed(this.genOf(key)[0]?.cid);
       }
     }
-    await this.saveFirst(); for (const t of this.S.tickets.filter((t) => t.url === url && !this.soon(t.next))) {
+    await this.saveFirst(); for (const t of this.S.tickets.filter((t) => t.url === url && !this.raw?.has(t) && !this.soon(t.next))) {
       const now = this.ticketNow(t); if (now === 'wait' || (later(t.cid) && this.S.convs[t.cid]?.creator === this.outer.iid)) continue; const blob = now === 'no' ? null : this.ticketBlob(t); if (!blob) { this.S.tickets = this.S.tickets.filter((x) => x !== t); this.changed(); continue; }
-      try { const a = await this.net(url, 'ticket', { iid: t.iid, blob, ...(t.quiet ? { quiet: true } : {}) }); if (a.moved) { const k = M.readCard(unb64u(a.moved)); if (b64u(k.iid) === t.iid) { this.putCard(k.bytes); for (const u of k.servers) if (!(t.tried ||= [t.url]).includes(u)) { t.tried.push(u); this.S.tickets.push({ ...t, url: u }); } this.ensure(); } } } catch (e) {
+      try { const a = await this.net(url, 'ticket', { iid: t.iid, blob, ...(t.quiet ? { quiet: true } : {}) }); if (a.moved) { const k = M.readCard(unb64u(a.moved)); if (b64u(k.iid) === t.iid) { this.putCard(k.bytes); for (const u of k.servers) if (!(t.tried ||= [t.url]).includes(u)) { t.tried.push(u); this.S.tickets.push(this.fresh1({ ...t, url: u })); } this.ensure(); } } } catch (e) {
         if (!refused(e) && !['none', 'full'].includes(e.code)) throw e; t.first ||= this.now();
         if (this.now() - t.first < 14 * 86400_000) { t.next = this.now() + Math.min(3600_000, 5000 * 2 ** (t.n = (t.n || 0) + 1)); this.changed(); if (t.n === 1 && !t.quiet) this.alarm(`An invitation to ${this.nameOf(t.iid)} has not come through at ${url} yet (${why(e)}). It is tried again.`); continue; }
         if (!t.quiet) this.alarm(`${this.nameOf(t.iid)} could not be reached at ${url} (${why(e)}).`); if (t.cid && this.S.convs[t.cid]) (this.S.convs[t.cid].missed ||= {})[t.iid] = 1;
@@ -750,6 +759,7 @@ export class Client {
   past(t, n = M.LIVES) { const s = this.srvDay(); return s !== null && Math.min(s, this.own()) - Math.floor(t / DAY) > n; }
   /** One message goes, with all that this device knows of it. Its id is remembered for a while: a server that was down may still have it. */
   forget(c, m) {          // (whoever calls this says touch(c) after)
+    if (m.from !== this.outer.iid) c.spoke = true;          // they have written here once: canCall
     const hid = !!c.bye && this.view(c).hid.has(m.mid);          // what others wrote after I had left was never read, nor counted
     const g = c.gens.find((x) => x.key === m.g), b = this.S.boxes[m.g]; for (const h of new Set([...(m.b || []), ...(m.h ? [m.h] : [])])) { if (b) { delete b.have[h]; delete b.part[h]; delete b.todo[h]; } if (g?.aft) delete g.aft[h]; if (g?.late) delete g.late[h]; }
     if (g) { g.tips = g.tips.filter((x) => x !== m.mid); delete g.named[m.mid]; } if (this.S.jobs) this.S.jobs = this.S.jobs.filter((j) => j.mid !== m.mid); if (c.msgs[m.mid] && !hid && m.from !== this.outer.iid && ['text', 'file', 'leave', 'next'].includes(m.kind) && (m.shown ?? m.t) <= (this.S.self['read/' + c.cid]?.v.t || 0)) { const k = Math.floor(m.t / DAY); for (const w of ['went', ...(MADE.has(m.kind) ? ['wentMade'] : [])]) { (c[w] ||= {})[k] = (c[w][k] || 0) + 1; for (const x of Object.keys(c[w])) if (x < this.today() - 40) delete c[w][x]; } } delete c.msgs[m.mid]; (c.dead ||= {})[m.mid] = this.today(); c.deleted = true;
@@ -848,7 +858,7 @@ export class Client {
    *  Whoever is out does not ask, unless they hold the key of a newer list that they cannot read: then they have been added again, and that list may no longer be the newest. And only once in 25 days for the list that they were taken out of: whoever began the group can send such a key at will, and sees by the question that somebody is awake. */
   ask(c) {
     const t = this.sureDay() ?? this.today(), k = this.cardOf(c.creator); if (!k || c.asked === t || (this.out(c) && (!this.unknown(c) || (c.qo?.g === this.current(c).key && t - c.qo.t <= M.AWAY / 2)))) return; c.asked = t; if (this.out(c)) c.qo = { g: this.current(c).key, t }; if (!c.q || !(t - c.qd <= M.AWAY / 2)) { c.q = b64u(P.randomBytes(16)); c.qd = t; } const blob = b64u(M.makeAsk(this.me, this.cardBytes, unb64u(c.cid), unb64u(c.q), k));
-    for (const url of k.servers) this.S.tickets.push({ url, iid: c.creator, blob }); this.changed(c.cid); for (const u of k.servers) this.kick(u); this.ensure();
+    for (const url of k.servers) this.S.tickets.push(this.fresh1({ url, iid: c.creator, blob })); this.changed(c.cid); for (const u of k.servers) this.kick(u); this.ensure();
   }
   /** What else can lie in the inbox: a question, or the answer to one of mine. -> undefined: neither */
   asks(blob) {          // an answer is written after its question, and nobody says how long after: it can have lain in the inbox for ninety days. So it counts from the day of the question
@@ -875,7 +885,7 @@ export class Client {
       if (!g || c.creator !== this.outer.iid || i === c.creator || !g.head.members.includes(i) || this.mem(c, i)?.v.in === false || n.length > 5 || n.includes(q) || now.get(cid + i) > 2) continue; had[cid + i] = [...n, q]; now.set(cid + i, (now.get(cid + i) || 0) + 1);          // three of what lies there at once: the old questions of one who was away for long must not use up the five of the day, for the one that counts may come only now
                 // (each question lies at both servers)
       this.keepCard(unb64u(card));
-      const k = this.cardOf(i), ticket = M.makeTicket(this.me, this.cardBytes, { r: unb64u(c.r), g: g.g, G: unb64u(g.G), title: g.title, servers: g.servers }, k), blob = b64u(M.makeAnswer(this.me, unb64u(cid), unb64u(q), ticket, k)); for (const url of k.servers) this.S.tickets.push({ url, iid: i, blob });
+      const k = this.cardOf(i), ticket = M.makeTicket(this.me, this.cardBytes, { r: unb64u(c.r), g: g.g, G: unb64u(g.G), title: g.title, servers: g.servers }, k), blob = b64u(M.makeAnswer(this.me, unb64u(cid), unb64u(q), ticket, k)); for (const url of k.servers) this.S.tickets.push(this.fresh1({ url, iid: i, blob }));
       for (const o of c.gens) if (o.head?.members.includes(i) && o.g < g.g && this.endOf(c, o) >= t - M.LIVES) this.invite(c, o, k, true);          // the ways from list to list are gone after sixty days, but what was written in the last ten may lie in a list before the newest
       for (const u of k.servers) this.kick(u);
     }
@@ -885,7 +895,7 @@ export class Client {
   endOf(c, g) { const l = c.gens.filter((x) => x.head && x.g > g.g).map((x) => x.head.t); return l.length ? Math.floor(Math.min(...l) / DAY) : Infinity; }
   /** An invitation is made when it is sent: a hundred at once would let the page stand still. */
   /** quiet: for one who stays, and reads the same in the old box if its server is honest. No phone rings for it, and nobody is told when it does not get through. */
-  invite(c, g, k, quiet = false) { for (const url of k.servers) this.S.tickets.push({ url, iid: b64u(k.iid), cid: c.cid, gen: g.key, ...(quiet ? { quiet: true } : {}) }); }
+  invite(c, g, k, quiet = false) { for (const url of k.servers) this.S.tickets.push(this.fresh1({ url, iid: b64u(k.iid), cid: c.cid, gen: g.key, ...(quiet ? { quiet: true } : {}) })); }
   ticketBlob(t) {
     if (t.blob) return t.blob; const [c, g] = this.genOf(t.gen), k = this.cardOf(t.iid); if (!g || !k) return null; const blob = b64u(M.makeTicket(this.me, this.cardBytes, { r: unb64u(c.r), g: g.g, G: unb64u(g.G), title: g.title, servers: g.servers }, k));
     for (const x of this.S.tickets) if (x.gen === t.gen && x.iid === t.iid) x.blob = blob; return blob;
@@ -929,8 +939,10 @@ export class Client {
   anew() { this.wokeAt = this.tick(); if (this.running) this.patience(); }
   patience() { this.wokeMs = performance.now(); clearTimeout(this.slowT); this.slowT = setTimeout(() => { if (this.running) for (const u of this.servers()) this.kick(u); }, SLOW + 50); }
   /** To be sent there, and not just refused. */
-  due1(x, url) { return x.to.includes(url) && !this.soon(x.no?.[url]); }
-  todo(url) { return this.S && (this.S.tickets.some((t) => t.url === url && !this.soon(t.next) && this.ticketNow(t) !== 'wait') || Object.entries(this.S.boxes).some(([k, b]) => Object.entries(b.todo).some(([h, x]) => this.due1(x, url) && !this.waits(k, h, x)))); }
+  /** diskFirst (artichat serve, for the local API): nothing leaves before it is stored, however long that takes. `raw`: what is not yet. A person sees what went and what did not; a program that asks again after a crash would send it twice. */
+  fresh1(x) { if (this.diskFirst) (this.raw ||= new Set()).add(x); return x; }
+  due1(x, url) { return !this.raw?.has(x) && x.to.includes(url) && !this.soon(x.no?.[url]); }
+  todo(url) { return this.S && (this.S.tickets.some((t) => t.url === url && !this.raw?.has(t) && !this.soon(t.next) && this.ticketNow(t) !== 'wait') || Object.entries(this.S.boxes).some(([k, b]) => Object.entries(b.todo).some(([h, x]) => this.due1(x, url) && !this.waits(k, h, x)))); }
   async reader(url, run) {
     let wait = 500, quiet = false, turn = 0, calm = 0, news = false, rest = 1000;
     while (this.running && this.run === run) {
@@ -1165,26 +1177,26 @@ export class Client {
   /** My own store says that somebody is out, and the list that counts still has them in it: another device of mine made it. settle() makes a new one in a moment; I write nothing before that. */
   stillIn(c) { return c.creator === this.outer.iid && this.tops(c).some((g) => g.head.members.some((i) => i !== this.outer.iid && this.mem(c, i)?.v.in === false)); }
   listOk(c) {
-    if (this.away(c) && this.current(c).head.members.length > 2) throw new Error('You have been away for a long time. The one who started this group is asked if you are still in it. You can write when the answer has come.');
-    if (this.unknown(c) || this.goneFrom(c) || this.split(c) || this.stillIn(c)) throw new Error('Somebody has come or gone, and this device does not have the new list of members yet. Nothing is sent before it comes.');
+    if (this.away(c) && this.current(c).head.members.length > 2) throw Object.assign(new Error('You have been away for a long time. The one who started this group is asked if you are still in it. You can write when the answer has come.'), { code: 'wait' });
+    if (this.unknown(c) || this.goneFrom(c) || this.split(c) || this.stillIn(c)) throw Object.assign(new Error('Somebody has come or gone, and this device does not have the new list of members yet. Nothing is sent before it comes.'), { code: 'wait' });
   }
   out(c) { const g = this.current(c); return !!g && this.view(c).next.some((m) => m.g === g.key && Array.isArray(m.outs) && m.outs.includes(this.outer.iid)); }
   same(c, g, { g: to, out }, name = false) { const k = (x) => J([[...x.head.members].sort(), name && x.head.title]); return !out?.length && !!g?.head && c.gens.some((x) => x.g === to && x.head && k(x) === k(g)); }
   /** What a conversation's messages come to, made once for each change: shown (sorted), next (the creator's), checks. */
   view(c) {
-    const had = this.views.get(c.cid); if (had) return had; const l = Object.values(c.msgs), at = new Map(c.gens.map((g) => [g.key, g])), v = { msgs: [], next: [], checks: [], left: [], byes: [], count: [] };          // count: what 0.10 counts as read: a change of the members and of the name too (markRead)
+    const had = this.views.get(c.cid); if (had) return had; const l = Object.values(c.msgs), at = new Map(c.gens.map((g) => [g.key, g])), v = { msgs: [], next: [], checks: [], calls: [], left: [], byes: [], count: [] };          // count: what 0.10 counts as read: a change of the members and of the name too (markRead)
     // I have left: what others write there after that is not for me, though the keys are the same until the one who started the group has made a new list.
     // By the order at the servers: what I had seen lay at one of them before my "leave". Or by the time that is shown, but not for what my "leave" builds on: a clock may be wrong.
     const first = new Map(); for (const m of l) { if (m.kind === 'next' && m.from === c.creator) v.next.push({ g: m.g, t: m.t, to: parse(m.body).g, outs: parse(m.body).out }); if (m.kind === 'leave') { v.left.push(m); const k = m.from + m.g, was = first.get(k); if (!was || (m.shown ?? m.t) < (was.shown ?? was.t) || ((m.shown ?? m.t) === (was.shown ?? was.t) && m.mid < was.mid)) first.set(k, m); } } v.byes = [...first.values()];          // one from each person in each list: a thousand say no more than one
     const mine = v.left.some((m) => m.from === this.outer.iid), byes = new Map(), bye = (key) => { if (!byes.has(key)) byes.set(key, mine && at.has(key) ? this.leftAt(c, v, this.outer.iid, at.get(key).g) : []); return byes.get(key); }, knew = mine ? this.builtOn(c, v.left.filter((m) => m.from === this.outer.iid)) : new Set(), after = (m) => mine && (said(m) || m.kind === 'leave') && m.from !== this.outer.iid && bye(m.g).length > 0 && ((!knew.has(m.mid) && bye(m.g).some((y) => (m.shown ?? m.t) > (y.shown ?? y.t))) || this.cameAfter(at.get(m.g), m, 'late')); v.hid = new Set();
-    for (const m of l) { if (after(m)) { v.hid.add(m.mid); continue; } if (m.kind === 'check1' || m.kind === 'check2') v.checks.push(m); if (!['text', 'file', 'leave', 'next'].includes(m.kind) || (m.kind === 'leave' && first.get(m.from + m.g) !== m)) continue;
+    for (const m of l) { if (after(m)) { v.hid.add(m.mid); continue; } if (m.kind === 'check1' || m.kind === 'check2') v.checks.push(m); if (m.kind === 'call') v.calls.push({ from: m.from, t: m.t, mid: m.mid, body: parse(m.body) }); if (!['text', 'file', 'leave', 'next'].includes(m.kind) || (m.kind === 'leave' && first.get(m.from + m.g) !== m)) continue;
       if (m.kind === 'next' && parse(m.body).again) continue;          // said once more in an older generation, only for the order there
       if (m.from !== this.outer.iid && !(m.kind === 'next' && this.same(c, at.get(m.g), parse(m.body), true))) v.count.push(m);
       if (m.kind === 'next' && this.same(c, at.get(m.g), parse(m.body))) continue;          // begun anew with the same people (renew): no news to anybody. A new name has a line of its own
       const mg = at.get(m.g), nx = c.gens.filter((y) => y.head && y.g > mg.g && y.head.t < m.t), top = Math.max(...nx.map((y) => y.g)); m.old = this.cameAfter(mg, m) || (nx.length > 0 && nx.every((y) => y.g < top || !y.head.members.includes(m.from))); v.msgs.push(m); }                      // old: from somebody who had been taken out, by the order at the servers, or by the writer's own time
     // Somebody has come in, by my own comparison of the lists and not by the creator's word: an app that says nothing of it cannot hide it. Told where the new list begins.
     const hs = c.gens.filter((g) => g.head).sort((a, b) => a.g - b.g || a.head.t - b.head.t); for (let i = 1; i < hs.length; i++) { if (mine && bye(hs[i].key).length) continue; const was = new Set(hs[i - 1].head.members), who = hs[i].head.members.filter((x) => !was.has(x)); if (who.length && was.has(this.outer.iid)) v.msgs.push({ mid: 'in ' + hs[i].key, g: hs[i].key, from: c.creator, t: hs[i].head.t, shown: Math.min(hs[i].head.t, hs[i].at || hs[i].head.t), kind: 'in', body: J(who) }); const name = hs[i].head.title; if (name && !hs.some((x) => x.g === hs[i].g - 1 && x.head.title === name) && name !== hs[i - 1].head.title && was.has(this.outer.iid)) v.msgs.push({ mid: 'named ' + hs[i].key, g: hs[i].key, from: c.creator, t: hs[i].head.t, shown: Math.min(hs[i].head.t, hs[i].at || hs[i].head.t), kind: 'named', body: name }); }
-    v.msgs.sort((x, y) => x.shown - y.shown || (x.mid < y.mid ? -1 : 1)); this.views.set(c.cid, v); const none = (m) => m.kind === 'leave' && this.leaveSays(c.cid, m) === null; v.msgs = v.msgs.filter((m) => !none(m)); v.count = v.count.filter((m) => !none(m)); return v;
+    v.calls = callsOf(v.calls.sort((x, y) => x.t - y.t || (x.mid < y.mid ? -1 : 1))); v.open = [...v.calls.values()].filter((k) => !k.over); v.msgs.sort((x, y) => x.shown - y.shown || (x.mid < y.mid ? -1 : 1)); this.views.set(c.cid, v); const none = (m) => m.kind === 'leave' && this.leaveSays(c.cid, m) === null; v.msgs = v.msgs.filter((m) => !none(m)); v.count = v.count.filter((m) => !none(m)); return v;
   }
   newConv(iids, title = '') {
     const no = iids.find((i) => this.isShut(i)); if (no) throw new Error(`You have blocked ${this.nameOf(no)}. To write to them, unblock them first.`);
@@ -1271,7 +1283,7 @@ export class Client {
       const { msgs, count } = this.view(c), title = g?.head.title || c.gens.at(-1)?.title || '';
       const rd = this.S.self['read/' + c.cid]?.v || {}, theirs = msgs.filter((m) => m.from !== this.outer.iid && !MADE.has(m.kind)), isRead = (m) => (m.late && rd.d) || m.shown <= (rd.t || 0), below = theirs.filter(isRead), late = rd.d ? this.perDay((rd.own ? theirs : count).filter(isRead), rd.f).reduce((s, [k, n]) => s + Math.min(n, Math.max(0, n + this.goneOf(c, k, rd.own) - ((rd.own || rd.d)[k] || 0))), 0) : 0, wider = this.wider(c), request = this.asksFirst(c) || wider;
       return { cid: c.cid, creator: c.creator, title, members, others, group: members.length > 2 || !!title, ready: !!g, request, wider, twin: request && this.contacts().some((k) => k.iid !== c.creator && k.name === this.cardOf(c.creator)?.name), like: request ? this.likes(c.creator) : null, twins: this.twins(members), declined: a?.v.yes === false || this.unseen(c) || this.isAway(c, g), known, deleted: !!c.deleted, hushed: this.isHushed(c.cid), msgs, last: msgs.at(-1)?.shown || 0, out: this.out(c) || this.iLeft(c), left: this.iLeft(c), leaving: members.filter((i) => i !== this.outer.iid && i !== c.creator && this.hasLeft(c, i)), theirs: theirs.length, unread: theirs.length - below.length + late, asked: this.away(c), unlisted: c.creator === this.outer.iid && c.gens.length > 1 && this.notOut(g) ? (this.now() - g.at > 2000 ? 'yes' : 'soon') : '', behind: !!g && (c.gens.some((x) => !x.head && x.g > g.g && this.now() - (x.at || 0) > 60_000) || this.view(c).next.some((m) => m.to > g.g && !m.outs?.includes(this.outer.iid) && this.now() - m.t > 60_000)),
-        lost: c.gens.flatMap((x) => Object.entries(x.lost).filter(([id, y]) => !c.msgs[id] && this.now() - y.at > 60_000).map(([, y]) => y.by)) };
+        lost: this.missing(c.cid).map(([, by]) => by) };
     }).filter((c) => !c.declined).sort((a, b) => b.last - a.last);
   }
   /** How far a message of mine has come: 0 waiting, 1 on one server, 2 on all. */
@@ -1321,6 +1333,34 @@ export class Client {
   askAbout(iid) { const p = this.asking ||= new Map(); if (!p.has(iid)) p.set(iid, this.askDir(iid).finally(() => p.delete(iid))); return p.get(iid); }
   async askDir(iid) { const m = this.asked ||= new Map(), at = this.askedAt ||= new Map(); if (m.get(iid) && performance.now() - at.get(iid) < this.askKeeps) return m.get(iid); const c = this.cardOf(iid); let v = 'no'; try { v = b64u((await this.lookup(c.name)).card.iid) === iid ? 'yes' : 'other'; } catch (e) { v = e.code === 'none' || !c.name.includes('@') ? 'no' : null; } if (v) { m.set(iid, v); at.set(iid, performance.now()); } else m.delete(iid); this.onchange(); return v; }          // (good for an hour: an app can be open for weeks, and an address can get another owner. Until the new answer has come the old one stays, for it is what stands on the screen, and accept() writes down what was shown)
   contacts() { return this.selfKeys('contact/').map((k) => { const iid = k.slice(8), c = this.cardOf(iid); return c && { iid, name: c.name, display: c.display, ...this.S.self[k].v, code: M.code(c.iid), servers: c.servers }; }).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name)); }
+  // ---------- calls (docs/protocol.md 9.12): the messages. The sound itself is the page's matter ----------
+  /** My clock, put right by my home servers' (askInfo). */
+  callClock() { return this.now() - (this.ahead || 0); }
+  /** May there be a call here? Only between two, where both have said yes and nobody has left or is shut out. Of the other's yes I know only by something that they have written here (spoke: it has been deleted since): before that a call would ring where nobody hears it. */
+  canCall(cid) {
+    const c = this.S?.convs[cid], g = c && this.current(c), l = g?.head.members; if (l?.length !== 2 || g.head.title || c.gens.at(-1)?.title || this.S.self['accept/' + cid]?.v.yes === false || this.asksFirst(c) || this.wider(c) || this.unseen(c) || this.isAway(c, g) || this.out(c) || this.iLeft(c)) return false;
+    const other = l.find((i) => i !== this.outer.iid); return !this.isShut(other) && (c.creator !== this.outer.iid || !!c.spoke || Object.values(c.msgs).some((m) => m.from === other));
+  }
+  /** The call that rings or is on in this conversation (calls.mjs), or null. */
+  callIn(cid) { const c = this.S?.convs[cid], all = c && this.view(c).open; if (!all?.length || !this.canCall(cid)) return null; const m = this.current(c).head.members, k = callNow(all.filter((x) => m.includes(x.by)), this.outer.iid, this.callClock()); return k && { ...k, cid }; }          // (not from one who was in the list once: they would ring in the name of the other)
+  /** A place at a relay: the first of my home servers that has one, and one that was down a moment ago is asked last. -> { at, user, word }, or null: no calls from here. Throws when none of them answers, or when I have had too many from those that have one. not: those whose relay gave no place just now. */
+  async callPass(not = [], cid = null) { let heard = false, slow = null; const g = cid && this.current(this.S.convs[cid]), takes = g ? [...g.servers, ...g.head.members.filter((i) => i !== this.outer.iid).flatMap((i) => this.cardOf(i)?.servers || [])] : this.outer.servers, far = (u) => Number(!takes.includes(u)), down = (u) => Number(this.status.get(u) === 'down'), l = this.outer.servers.filter((u) => !not.includes(u)); for (const at of l.sort((a, b) => far(a) - far(b) || down(a) - down(b))) { try { const r = await this.authed(at, 'relay', {}); heard = true; if (r.user && r.word) return { at, user: r.user, word: r.word }; } catch (e) { this.log('relay', at, e.message); if (e.code === 'slow') slow = e; heard ||= e.code !== 'net'; } } if (slow) throw slow; if (!heard && l.length) throw new Error('No answer from your servers.'); return null; }
+  /** The relay of an offer (k: from callIn), only if it stands beside a home server of the one who calls, and beside a server that I talk with anyhow: one of my own, or one of this conversation. Their card alone is not enough: whoever calls writes it, and could send me to any address, and see mine. */
+  callRelay(k) { const at = k.offer.r.at, card = k.mine ? { servers: this.outer.servers } : this.cardOf(k.by); return card?.servers.includes(at) && [...this.outer.servers, ...(this.current(this.S.convs[k.cid])?.servers || [])].includes(at) ? k.offer.r : null; }
+  callStart(cid, w, r) { if (!this.canCall(cid)) throw new Error('No call can be made here'); if (this.callIn(cid)) throw new Error('There is a call here already'); const id = b64u(P.randomBytes(16)); this.callSay(cid, { id, is: 'offer', till: Math.round(this.callClock()) + RINGS, r, w }); return id; }
+  /** What the other side would throw away is never sent: else it would ring here and nowhere else. */
+  callSay(cid, b) { if (!callOk(b)) throw new Error('This browser gave nothing that a call can be made of'); this.send(cid, 'call', J(b)); }
+  callAnswer(cid, id, w) { const k = this.callIn(cid); if (k?.id !== id || k.mine || k.on) throw new Error('The call is over'); this.callSay(cid, { id, is: 'answer', w }); }
+  /** No to one that rings, or the end of one that is on; also of one that does not count, because both have called: else it would ring when the other one is over. One that is over needs no word more. */
+  callEnd(cid, id, lost = false) { const c = this.S?.convs[cid], k = c && this.view(c).calls.get(id); if (!k || k.over) return false; this.callSay(cid, { id, is: lost && k.answer ? 'lost' : k.answer || k.by === this.outer.iid ? 'end' : 'no' }); return true; }
+  /** How a call has ended: no, end, lost (the line broke); or null. */
+  callOver(cid, id) { const c = this.S?.convs[cid]; return (c && this.view(c).calls.get(id)?.over?.is) || null; }
+  /** The one who was asked goes out before the line has opened. If another device of mine has answered too, it may be that one which talks: then without a word. sent: this device has answered. */
+  callDrop(cid, id, sent = true) { const c = this.S?.convs[cid], k = c && this.view(c).calls.get(id); return !!k && k.answers <= Number(sent) && this.callEnd(cid, id); }
+  /** The numbers of all calls here that I know of, over or not. */
+  callIds(cid) { const c = this.S?.convs[cid]; return c ? [...this.view(c).calls.keys()] : []; }
+  /** Has this conversation been read since this device last had no network? Before that I do not know what my other devices have done. */
+  callFresh(cid) { const c = this.S?.convs[cid], g = c && this.current(c); return !!g && this.homeSeen() && this.allRead(g); }
   checkCI(a, b) { return lp('check', unb64u(a), unb64u(b)); }
   /** Starts a check: -> the 4 digits to tell them by another channel. */
   checkStart(cid) {
@@ -1329,6 +1369,10 @@ export class Client {
     this.setSelf('check/' + b64u(run), { y: b64u(C.scalarBytes(y)), Ya: b64u(Ya), to, cid, at: this.checkAt(cid), dev: this.myDev() }); this.digits = { run: b64u(run), d, cid }; this.send(cid, 'check1', J({ run: b64u(run), Ya: b64u(Ya) })); return d;
   }
   checkTags(run, K, Ya, Yb) { const i = C.isk(run, K, Ya, te('A'), Yb, te('B')); return { A: P.mac(i, 'check A'), B: P.mac(i, 'check B') }; }
+  /** What others name and I have not got, after a minute: [the message's id, who named it]. */
+  missing(cid) { const c = this.S.convs[cid]; return c.gens.flatMap((x) => Object.entries(x.lost).filter(([id, y]) => !c.msgs[id] && this.now() - y.at > 60_000).map(([id, y]) => [id, y.by])); }
+  /** The checks that are over, on all my devices: [run, 'yes' or 'no', with whom, the conversation]. */
+  checked() { return this.selfKeys('check/').map((k) => [k.slice(6), this.S.self[k].v]).filter(([, v]) => v.done).map(([run, v]) => [run, v.done, v.to, v.cid]); }
   /** The check that waits for my digits in this conversation, if there is one. */
   checkWaiting(cid) {
     const c = this.S.convs[cid], l = this.view(c).checks, m = l.filter((x) => x.kind === 'check1' && x.from !== this.outer.iid && this.now() - x.t < 86400_000).sort((a, b) => b.t - a.t)[0]; if (!m) return null; const { run } = parse(m.body); if (typeof run !== 'string') return null;
@@ -1362,14 +1406,14 @@ export class Client {
   verified(iid) { this.setSelf('contact/' + iid, { ...this.wasOf(this.S.self['contact/' + iid]?.v), how: 'digits', at: this.now() }); }
 
   // ---------- files (SPEC 5.4) ----------
-  async sendFile(cid, name, type, bytes, progress = () => {}) {
+  async sendFile(cid, name, type, bytes, progress = () => {}, sure = () => {}) {
     name = String(name).slice(0, 120); type = String(type || '').slice(0, 80); if (bytes.length > M.MAX_FILE) throw new Error('At most 25 MB for now');
-    if (bytes.length <= M.SMALL_FILE) return this.send(cid, 'file', J({ name, type, size: bytes.length, data: b64u(bytes) }));
+    if (bytes.length <= M.SMALL_FILE) { sure(); return this.send(cid, 'file', J({ name, type, size: bytes.length, data: b64u(bytes) })); }
     // What did not get through is remembered for the day, by its checksum: the key, and which pieces were laid where, not the file. So the same one sent again goes on from there. Taken out while it goes: two at once must not lay their pieces in one box.
     const c = this.S.convs[cid], g = this.current(c); this.listOk(c); const sum = b64u(H('file', bytes)), id = cid + ' ' + sum, begun = this.unsent ||= new Map(), was = begun.get(id); begun.delete(id); const h = was?.day === this.today() ? was : { key: P.randomBytes(32), day: this.today(), at: {} }, { key } = h;
     const up = g.servers.filter((u) => this.status.get(u) === 'up'), n = (u) => h.at[u]?.length || 0, all = up.length ? up : g.servers, l = all.filter((u) => all.every((v) => n(v) <= n(u))), first = l[Math.floor(Math.random() * l.length)];
     let at = first; try { try { await this.upload(first, h, bytes, progress); } catch (e) { at = g.servers.find((u) => u !== first); if (!at) throw e; await this.upload(at, h, bytes, progress); } } catch (e) { if (e.code === 'net') begun.set(id, h); if (begun.size > 20) begun.delete(begun.keys().next().value); throw e; }
-    if (this.joined(c, g, this.current(c))) throw new Error('Not sent: more people have come into the chat meanwhile. Send it again if they may have it.');
+    if (this.joined(c, g, this.current(c))) throw Object.assign(new Error('Not sent: more people have come into the chat meanwhile. Send it again if they may have it.'), { code: 'more' }); sure();
     const mid = this.send(cid, 'file', J({ name, type, size: bytes.length, key: b64u(key), sum, at })), other = g.servers.find((u) => u !== at); if (other) { (this.S.jobs ||= []).push({ mid, key: b64u(key), from: at, to: other, n: Math.ceil(bytes.length / M.CHUNK) }); this.must = true; this.changed(); this.work(); } return mid;
   }
   /** Files that are on one server still: carried to the other, piece by piece, also after a restart. */

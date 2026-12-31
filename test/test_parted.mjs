@@ -2,7 +2,7 @@
 import { World, until, sleep, tester, texts } from './world.mjs'; const [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i), T = tester(), HELD = /Somebody has come or gone/;
 async function group(names = ['anna', 'bob', 'eve', 'dan']) {
   const w = new World(); w.add(A); w.add(B); const cut = new Map(), mk = (o = {}) => { const c = w.client({ poll: 200, tendMs: 1e9, ...o, net: async (u, ...x) => { if (cut.get(c)?.includes(u)) { await sleep(5); throw Object.assign(new Error('no answer from ' + u), { code: 'net' }); } return w.net(u, ...x); } }); return c; };
-  const l = []; for (const n of names) { const c = mk(); await c.create({ name: n + '@ex.se', display: n, servers: [A, B], label: 'L' }); l.push(c); } for (const c of l) for (const x of l) if (c !== x) c.putCard(x.cardBytes);
+  const l = []; for (const n of names) { const c = mk(); await c.create({ name: n + '@ex.se', display: n, servers: [A, B], label: 'L' }); l.push(c); } w.know(...l);
   const [a, b, e, d] = l, id = (c) => c.outer.iid, cid = a.newConv([id(b), id(e)], 'Team'), yes = async (c) => { await until(() => c.list().length, 'asked'); await c.accept(cid, true); await until(() => c.list()[0].ready, 'ready'); }; await yes(b); await yes(e);
   const paper = await a.makePaper(), t = mk(); await t.usePaper(paper, { label: 'Tablet' }); await until(() => t.list()[0]?.ready, 'the tablet'); await sleep(1500);
   const cur = (c) => c.current(c.S.convs[cid]), inn = (c, x) => !!cur(c)?.head.members.includes(id(x)), change = async (c, add, out, title) => { const base = cur(c).head.members; await c.setMembers(cid, [...base.filter((i) => !out.some((x) => id(x) === i)), ...add.map(id).filter((i) => !base.includes(i))], title, base); };

@@ -1,7 +1,7 @@
 // Who has the key of a newer list and not the list itself writes nothing in the older one: somebody may have been taken out, who can still read there (SPEC 5.1). node test_newest.mjs
 import { World, until, sleep, tester, texts } from './world.mjs'; import * as P from '../src/prims.mjs';
 const T = tester(), [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i), w = new World(); w.add(A); w.add(B);
-const mk = async (n) => { const c = w.client({ poll: 200, tendMs: 1e9 }); await c.create({ name: n + '@ex.se', display: n, servers: [A, B], label: 'L' }); return c; }, l = [await mk('anna'), await mk('bob'), await mk('eve')], [a, b, e] = l; for (const c of l) for (const d of l) if (c !== d) c.putCard(d.cardBytes);
+const mk = async (n) => { const c = w.client({ poll: 200, tendMs: 1e9 }); await c.create({ name: n + '@ex.se', display: n, servers: [A, B], label: 'L' }); return c; }, l = [await mk('anna'), await mk('bob'), await mk('eve')], [a, b, e] = l; w.know(...l);
 const cid = a.newConv([b.outer.iid, e.outer.iid], 'Team'); for (const c of [b, e]) { await until(() => c.list().length, 'asked'); await c.accept(cid, true); await until(() => c.list()[0].ready, 'ready'); } a.send(cid, 'text', 'hello all'); await until(() => texts(b, cid).length && texts(e, cid).length, 'hello'); await sleep(500);
 // Bob's servers keep back what lies in the box of the new list
 let hidden = true; const c = b.S.convs[cid], net = b.net, newer = (x) => c.gens.filter((g) => g.g > 1).some((g) => P.b64u(b.cap(c, g).rcap) === x.rcap); b.net = async (u, op, x, ...r) => { const had = await net(u, op, x, ...r); if (hidden && op === 'poll') had.news = had.news.filter((n) => !newer(x.boxes[n.i])); return had; };

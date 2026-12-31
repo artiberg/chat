@@ -14,6 +14,8 @@ SMTP_USER=chat@example.com
 MAIL_FROM=chat@example.com
 # Only when this home server handed out the page before, and another name does now (https:// and that name): people who open the old address are told where it is, and can erase what the browser kept.
 PAGE_MOVED_TO=
+# yes: voice calls. A relay (coturn) beside this home server, at port 3478, UDP and TCP. One of the home servers is enough, both are better.
+CALLS=
 # The hour at which this machine restarts, when an update needs it. Not the same on both home servers.
 RESTART_AT=04:30
 # Leave this empty. self: a certificate of its own instead of a real one, for a trial, or while a server is moved.

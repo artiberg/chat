@@ -10,6 +10,7 @@ for r in $l; do d=/var/lib/private/artichat-$r; [ ! -d $d ] || echo "$d: $(du -s
 read -r -p "Gone for good. Write $1 to go on: " x || true; [ "${x:-}" = "$1" ] || die 'nothing is changed'
 for r in $l; do
   systemctl disable -q --now "artichat@$r" "artichat-backup@$r.timer" 2>/dev/null || true; systemctl stop "artichat-backup@$r" 2>/dev/null || true
+  [ "$r" != home ] || ! grep -qs '^# made by deploy/setup.sh for Arti Berg Chat' /etc/turnserver.conf || { systemctl disable -q --now coturn 2>/dev/null || true; rm -f /etc/turnserver.conf /etc/systemd/system/coturn.service.d/artichat.conf $E/relay-word $E/relay.nft; rmdir /etc/systemd/system/coturn.service.d 2>/dev/null || true; systemctl daemon-reload; ufw delete allow 3478 >/dev/null 2>&1 || true; }
   rm -rf "/var/lib/private/artichat-$r" "/var/lib/artichat-$r" "$E/$r.env" "$E/$r.moved" "$E/$r.putting" "$E/$r.lock"; [ "$r" != cards ] || rm -f $E/mail-password $E/msmtprc
 done
 if [ "$1" = all ]; then

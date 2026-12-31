@@ -1,6 +1,7 @@
 #!/bin/bash
 # The command and a text that is held: the net is gone, Anna writes and then says no, and the net comes back. The text stays, and no later command waits for it (pushed() in artichat.mjs; before: 20, 4 and 11 seconds). test_held.sh [PORT]
-cd "$(dirname "$0")/.." || exit 1; b=${1:-$((25000 + RANDOM % 5000))}; T=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT; bad=0
+cd "$(dirname "$0")/.." || exit 1; b=${1:-0}; while [ "$b" = 0 ] || [ "$(ss -Hltn 2>/dev/null | grep -cE ":($((b+1))|$((b+2))|$((b+4))|$((b+5))) ")" != 0 ]; do b=$((25000 + RANDOM % 5000)); done;          # (a port that something else has: then its servers would answer for ours)
+ T=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T"' EXIT; bad=0
 up() { node --no-warnings serve.mjs $((b+1)) "$T/a.db" >/dev/null & S1=$!; node --no-warnings serve.mjs $((b+2)) "$T/b.db" >/dev/null & S2=$!; }; up; node --no-warnings serve-cards.mjs $((b+4)) "$T/c.db" --demo >/dev/null & sleep 1
 x() { local w=$1; shift; ARTICHAT_HOME=$T/$w timeout 50 ./artichat.mjs "$@" 2>&1; }
 t() { local s=$SECONDS n; x anna "$@" > "$T/out" || { echo "FAIL artichat $*: $(tail -1 "$T/out")"; bad=1; }; n=$((SECONDS - s)); if [ $n -le 3 ]; then echo "ok   artichat $1 takes $n s"; else echo "FAIL artichat $1 takes $n s"; bad=1; fi; }

@@ -15,7 +15,7 @@ const ALL = {
 };
 const SAY = {
   'signed.q': { iid: 'the identity', dev: 'the id of the device that signs', args: 'the arguments: a Binson object of its own, as bytes', sig: "the device's signature, label \"request\"", tag: "the device's tag (7.3), when it has one" },
-  'info.a': { artichat: 'always 1: this is a home server', now: "the server's clock, in ms since 1970" },
+  'info.a': { calls: 'true: a relay for calls stands beside this server (18.5)', artichat: 'always 1: this is a home server', now: "the server's clock, in ms since 1970" },
   'cards.info.a': { artichatCards: 'always 1: this is a card directory' },
   'challenge.a': { c: 'a new challenge' },
   'register.q': { card: "the identity's card", dpk: "the device's public signing keys, lp(ed, pq)", isig: "the identity's signature, label \"register\"" },
@@ -27,6 +27,7 @@ const SAY = {
   'block.args': { dev: 'the device to block', proof: 'mac(block, "blocked", device id)', word: 'Sign(IK, "blocked", lp(iid, device id))' }, 'block.a': { blocked: '1; 0 when it was blocked before, or is not here' },
   'drop.args': { devs: 'the devices whose shares are to go' },
   'devices.a': { devices: 'all devices, also the blocked ones', added: 'when, in ms since 1970', seen: 'when it last got a session, in ms; 0: never', blocked: 'when it was blocked, in ms; 0: it is not', half: 'does the server have a share for it', by: 'the device that added it; not there for the first one', wrong: 'wrong passcodes in the last two days (7.3)' },
+  'relay.a': { user: 'the name in the pass; not there when there is no relay', word: 'the word that belongs to it', left: 'how long a place can be taken with it, in seconds' },
   'putcard.a': { stored: '1; 0 when the server has this version or a higher one' },
   'whose.q': { dev: 'the device', sig: 'Sign(DS, "whose", lp(server address, c, dev))' },
   'ticket.q': { iid: 'the receiver', blob: 'an encrypted ticket, question or answer (9.3, 9.10)', quiet: 'true: ring no phone for it' }, 'ticket.a': { moved: "the receiver's newer card: they have left this server, and nothing was stored" },

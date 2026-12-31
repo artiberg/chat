@@ -15,7 +15,7 @@ const op = (q, a = {}, rest = {}) => ({ q: typeof q === 'function' ? q : shape(q
 const LARGE = { size: 1_500_000 }, MANY = { size: 700_000, values: 25_000 };
 
 export const HOME = {
-  info: op({}, { artichat: int(), url: text(300), now: int(), low: int(), high: int() }),
+  info: op({}, { artichat: int(), url: text(300), now: int(), low: int(), high: int(), calls: maybe(bool) }),
   challenge: op({}, { c: b32 }),
   register: sop({ label: text(240) }, { token }, { card, dpk: pk, isig: sig }),
   unlock: sop({ E: bytes(1216), tag: maybe(b16) }, { token, half: maybe(bytes(1, 3000)), wrong: maybe(int()), tagged: maybe(bool) }, { isig: maybe(sig) }),
@@ -44,6 +44,7 @@ export const HOME = {
   slotwait: op({ token: maybe(token), iid: maybe(b32), i: maybe(int()), from: maybe(int()), msg: bytes(1, 4000), wait: int() }, { answers: maybe(list(bytes(1, 8000), 20)), v: maybe(bytes(0, 30_000)) }),          // v: the last word; empty: no; not there: not yet
   slotlast: op({ token, msg: bytes(1, 4000), i: int(), last: bytes(0, 30_000) }),          // last empty: no
   slotclose: op({ token }),
+  relay: op({ token }, { user: maybe(text(100)), word: maybe(text(100)), left: maybe(int()) }),          // a pass for the relay of calls that stands beside this server; empty: there is none
 };
 export const CARDS = {
   info: op({}, { artichatCards: int(), url: text(300), low: int(), high: int() }),

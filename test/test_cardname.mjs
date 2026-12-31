@@ -8,7 +8,7 @@ await T.test('a card', async () => {
 });
 await T.test('an invitation from such a one', async () => {
   const w = new World(); w.add(A); const a = w.client(); await a.create({ name: 'anna@ex.se', display: 'Anna', servers: [A], label: 'x' }); const to = M.readCard(a.cardBytes);
-  const lay = async (n) => { const y = card(n); await a.net(A, 'ticket', { iid: a.outer.iid, blob: b64u(M.makeTicket(y.x, y.card, { r: P.randomBytes(16), g: 1, G: P.randomBytes(32), title: 'x', servers: [A] }, to)) }); };
+  const lay = async (n) => { const y = card(n); await a.net(A, 'ticket', { iid: a.outer.iid, blob: b64u(M.makeTicket(y.x, y.card, { r: P.randomBytes(16), g: 1, G: P.randomBytes(32), title: '', servers: [A] }, to)) }); };
   for (const n of ODD) await lay(n); await lay('new@ex.se'); await sleep(1500); T.ok(a.list().length === 1 && a.cardOf(a.list()[0].creator)?.name === 'new@ex.se', `only the honest one comes: ${a.list().length}`); T.ok(!a.alarms.length, 'and no alarm'); w.stop();
 });
 T.end();

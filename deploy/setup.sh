@@ -9,7 +9,7 @@ say() { echo "== $*"; }; die() { echo "!! $*" >&2; exit 1; }
 # first a look at the settings: a mistake is said here, before anything is changed
 ! grep -q $'\r' $E/site.conf || die "$E/site.conf has the line ends of Windows. Take them away: sudo sed -i 's/\\r\$//' $E/site.conf"
 bad=$(grep -nvE "^[[:space:]]*(#.*)?$|^[A-Z_]+=(\"[^\"\$\`]*\"|'[^']*'|[^][:space:]\"'\$\`;&|<>()[]*)[[:space:]]*(#.*)?$" $E/site.conf | head -n 1 || true); [ -z "$bad" ] || die "$E/site.conf, line ${bad%%:*}: it should be NAME=VALUE, and with quotes when there is a space in it: NAME=\"ONE TWO\"." 
-HOME_NAME= PAGE_NAME= CARDS_NAME= HOMES= CARDS= WHO= SMTP_HOST= SMTP_PORT=587 SMTP_USER= MAIL_FROM= RESTART_AT=04:30 PAGE_MOVED_TO= CERT=; . $E/site.conf
+HOME_NAME= PAGE_NAME= CARDS_NAME= HOMES= CARDS= WHO= SMTP_HOST= SMTP_PORT=587 SMTP_USER= MAIL_FROM= RESTART_AT=04:30 PAGE_MOVED_TO= CERT= CALLS=; . $E/site.conf
 [[ $RESTART_AT =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "RESTART_AT=$RESTART_AT: an hour like 04:30"; for u in ${HOMES//,/ } $CARDS; do [[ $u =~ ^https://[a-z0-9.-]+$ ]] || die "in HOMES and CARDS: https:// and the name, in small letters, and nothing after it: $u"; done; [ -z "$CERT" ] || [ "$CERT" = self ] || die 'CERT is empty, or self'
 name() { [[ $1 =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])$ ]] || die "not a name for a machine: $1"; }; for n in $HOME_NAME $PAGE_NAME $CARDS_NAME; do name "$n"; done
 [ -z "$PAGE_MOVED_TO" ] || { [[ $PAGE_MOVED_TO =~ ^https://[a-z0-9.-]+$ ]] || die "PAGE_MOVED_TO=$PAGE_MOVED_TO: https:// and the name, and nothing after it"; [ -n "$HOME_NAME" ] && [ "$HOME_NAME" != "$PAGE_NAME" ] && [ "$PAGE_MOVED_TO" != "https://$HOME_NAME" ] || die 'PAGE_MOVED_TO is for a home server that handed out the page before, and does not now'; }
@@ -18,6 +18,8 @@ name() { [[ $1 =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])$ ]] || die "not a name for a ma
 [ -z "$HOME_NAME" ] || case ",$HOMES," in *",https://$HOME_NAME,"*) ;; *) die "https://$HOME_NAME is not among HOMES";; esac
 for r in "home $HOME_NAME" "cards $CARDS_NAME"; do set -- $r; [ -z "${2:-}" ] || [ ! -f "$E/$1.moved" ] || die "'$1' was $(cat "$E/$1.moved") from this machine. Take its name out of $E/site.conf, or, if it shall run here again: sudo rm $E/$1.moved"; [ -z "${2:-}" ] || [ ! -f "$E/$1.putting" ] || die "an 'artichat-data in $1' was cut off here, and until it is done the program does not start. The same command once more; it first puts back what was here."; done
 [ -z "$CARDS_NAME" ] || [ "$CARDS" = "https://$CARDS_NAME" ] || die "CARDS is not https://$CARDS_NAME"
+
+case $CALLS in ''|no) CALLS=;; yes) [ -n "$HOME_NAME" ] || die 'CALLS=yes is for a home server'; IP=$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'); getent ahostsv4 "$HOME_NAME" | grep -q "^$IP " || die "calls need a machine that has its public address itself: $HOME_NAME is not ${IP:-an address} of this machine (look at the DNS, and at /etc/hosts here)";; *) die 'CALLS is yes, or empty';; esac
 
 V=$(node_v=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' package.json); echo "$node_v-$(find . \( -name .git -o -name node_modules -o -path ./build -o -path ./built \) -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)"); T=$O/v-$V; was=$(readlink $O/now 2>/dev/null || true)          # named after its content: a changed file is another version, also without git
 [ -z "$was" ] || [ "$was" = "$T" ] || [ "$this" = --this ] || die "this folder holds version $V, and ${was#$O/v-} runs here. Only the settings have changed? sudo artichat-setup. Shall this folder's version run? sudo deploy/setup.sh --this"
@@ -51,7 +53,27 @@ fi; cd /          # the folder it was run from may have been the one that was ma
 
 say 'the programs that run'
 only=; [ "$WHO" = '*' ] || only=$WHO
-printf 'ARGS=serve.mjs 8110 /var/lib/artichat-home/data.db https://%s\nARTICHAT_PROXIED=1\nARTICHAT_PAGE=none\nARTICHAT_ONLY=%s\n' "$HOME_NAME" "$only" > $E/home.env
+R1=/etc/turnserver.conf R2=/etc/systemd/system/coturn.service.d/artichat.conf R3=$E/relay.nft relay=
+# the relay for voice calls (coturn): it knows one word together with the home server, and passes sound only between its own places, never to another machine. Installed before home.env is written: if that fails, all is as it was. (masked: the package would start it with settings of its own, which let anybody through to any address)
+if [ -n "$CALLS" ]; then
+  { command -v turnserver && command -v nft; } >/dev/null || { systemctl mask -q coturn; apt-get install -y -q coturn nftables >/dev/null || { systemctl unmask -q coturn; die 'coturn, the relay for calls, could not be installed. Nothing is changed'; }; }
+  systemctl stop coturn; [ -z "$(ss -Hlun 'sport = :3478'; ss -Hltn 'sport = :3478')" ] || die 'something else has port 3478 on this machine: ss -lunp shows what'
+  [ -s $E/relay-word ] || (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > $E/relay-word); relay="ARTICHAT_RELAY=$(cat $E/relay-word)"
+fi
+([ -z "$relay" ] || umask 077; printf 'ARGS=serve.mjs 8110 /var/lib/artichat-home/data.db https://%s\nARTICHAT_PROXIED=1\nARTICHAT_PAGE=none\nARTICHAT_ONLY=%s\n%s' "$HOME_NAME" "$only" "${relay:+$relay$'\n'}" > $E/home.env.new); mv $E/home.env.new $E/home.env
+if [ -n "$CALLS" ]; then
+  # simple-log and log-file come first: what stands before them is told to a log of its own in /var/tmp
+  (umask 077; { printf '# made by deploy/setup.sh for Arti Berg Chat (CALLS=yes in /etc/artichat/site.conf)\nsimple-log\nlog-file=/dev/null\nlistening-ip=%s\nrelay-ip=%s\nallowed-peer-ip=%s\nrealm=%s\nstatic-auth-secret=%s\n' "$IP" "$IP" "$IP" "$HOME_NAME" "$(cat $E/relay-word)"
+    printf '%s\n' listening-port=3478 min-port=49200 max-port=49999 use-auth-secret fingerprint stale-nonce=600 secure-stun no-tls no-dtls no-cli no-tcp-relay no-multicast-peers denied-peer-ip=0.0.0.0-255.255.255.255 denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff user-quota=12 total-quota=700 max-bps=16000 no-software-attribute no-stdout-log; } > $R1.new)
+  chown root:turnserver $R1.new; chmod 640 $R1.new; mv $R1.new $R1
+  # what it may take from the home server beside it: little memory, one core and that one last; and it can write nothing on the disk, so that no version of it can fill it with a log
+  # coturn 4.6.1 keeps some 15 kB for a minute for each address that sends it one packet: 20,000 packets from a stranger would take all its memory, and with it the calls that are on. So only so many new lines in a second; what is on goes by untouched. And no more than 200 lines at once from one address and 3000 in all, by UDP and by TCP each: who sends again on each line keeps it. 14,000 lines are all of the relay's memory, and the kernel's list of connections, which SSH and nginx need too, is short on a small machine
+  # And the sound between two places at the relay is not put in that list (notrack): from each place one can write to each of the others, so 700 places would be 244,000 lines there
+  { printf 'table inet artichat_relay\ndelete table inet artichat_relay\ntable inet artichat_relay {\n  set udp_from { type ipv4_addr; size 65535; flags dynamic; }\n  set tcp_from { type ipv4_addr; size 65535; flags dynamic; }\n  chain in {\n    type filter hook input priority -5; policy accept;\n'
+    for x in 'udp 100 200' 'tcp 20 100'; do set -- $x; printf '    %s dport 3478 ct state new limit rate over %s/second burst %s packets drop\n    %s dport 3478 ct state new add @%s_from { ip saddr ct count over 200 } drop\n    %s dport 3478 ct state new ct count over 3000 drop\n' $1 $2 $3 $1 $1 $1; done; printf '  }\n  chain out {\n    type filter hook output priority -300; policy accept;\n    ip daddr %s udp sport 49200-49999 udp dport 49200-49999 notrack\n  }\n}\n' "$IP"; } > $R3
+  mkdir -p ${R2%/*}; { printf '# made by deploy/setup.sh for Arti Berg Chat\n[Unit]\nStartLimitIntervalSec=0\n[Service]\n'; printf '%s\n' Restart=always RestartSec=5 MemoryMax=256M MemorySwapMax=0 CPUQuota=100% CPUWeight=20 LimitNOFILE=8192 ProtectSystem=strict PrivateTmp=no NoNewPrivileges=yes StandardOutput=null "ExecStartPre=+/usr/sbin/nft -f $R3" 'ExecStopPost=+-/usr/sbin/nft delete table inet artichat_relay' 'IPAddressDeny=localhost link-local multicast'; case $IP in 10.*|192.168.*|172.1[6-9].*|172.2?.*|172.3[01].*) ;; *) echo 'IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16';; esac; } > $R2
+  systemctl daemon-reload; systemctl unmask -q coturn; systemctl enable -q coturn; systemctl restart coturn          # not before its settings are ours
+elif grep -qs '^# made by deploy/setup.sh for Arti Berg Chat' $R1; then systemctl disable -q --now coturn || true; rm -f $R1 $R2 $R3 $E/relay-word; rmdir ${R2%/*} 2>/dev/null || true; systemctl daemon-reload; ufw delete allow 3478 >/dev/null 2>&1 || true; fi
 printf 'ARGS=serve-cards.mjs 8111 /var/lib/artichat-cards/data.db --url https://%s\nARTICHAT_PROXIED=1\nARTICHAT_ONLY=%s\nARTICHAT_MAIL=/opt/artichat/now/deploy/server/mail-code\nMAIL_FROM=%s\n' "$CARDS_NAME" "$only" "$MAIL_FROM" > $E/cards.env
 printf 'defaults\ntls on\nauth on\nsyslog off\naccount default\nhost %s\nport %s\nuser %s\nfrom %s\n' "$SMTP_HOST" "$SMTP_PORT" "$SMTP_USER" "$MAIL_FROM" > $E/msmtprc; [ "$SMTP_PORT" = 465 ] && echo 'tls_starttls off' >> $E/msmtprc; [ ! -f $E/mail-password ] || chmod 600 $E/mail-password
 # does the mailbox let us in? Asked now, and not when the first person waits for a code. No mail is sent; the password goes to curl in no argument that others could see.
@@ -68,7 +90,7 @@ for r in home cards; do case " ${R[*]:-} " in *" $r:"*) ;; *) systemctl disable 
 
 say 'the certificate, and nginx in front'
 mapfile -t NAMES < <(printf '%s\n' $HOME_NAME $PAGE_NAME $CARDS_NAME | sort -u); C=/etc/letsencrypt/live/artichat; ACME=/var/www/acme; mkdir -p $ACME
-mkdir -p -m 755 /run/sshd; for p in 22 $(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'); do ufw allow "$p/tcp" >/dev/null; done; ufw allow 80,443/tcp >/dev/null; ufw --force enable >/dev/null          # SSH where it listens, not only on 22: or the owner is shut out
+mkdir -p -m 755 /run/sshd; for p in 22 $(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'); do ufw allow "$p/tcp" >/dev/null; done; ufw allow 80,443/tcp >/dev/null; [ -z "$CALLS" ] || ufw allow 3478 >/dev/null; ufw --force enable >/dev/null          # SSH where it listens, not only on 22: or the owner is shut out
 N=/etc/nginx/sites-available/artichat; H2='listen 443 ssl; listen [::]:443 ssl; http2 on;' H1=; dpkg --compare-versions "$(nginx -v 2>&1 | grep -o '[0-9][0-9.]*' | head -n 1)" ge 1.25.1 || { H2='listen 443 ssl http2; listen [::]:443 ssl http2;' H1=' http2'; }          # Ubuntu 24.04 has 1.24
 # tried before it is trusted: if nginx does not take it, what was there before is put back, or nginx would not start again after the next restart
 put() { [ ! -f $N ] || cp $N $N.old; mv $N.new $N; ln -sfn ../sites-available/artichat /etc/nginx/sites-enabled/artichat; rm -f /etc/nginx/sites-enabled/default; nginx -t -q || { mv $N $N.bad; if [ -f $N.old ]; then mv $N.old $N; else rm -f /etc/nginx/sites-enabled/artichat; fi; die "nginx does not take its settings ($N.bad)"; }; rm -f $N.old $N.bad; systemctl enable -q nginx; systemctl reload-or-restart nginx; }
@@ -94,5 +116,6 @@ M=/var/www/artichat-moved; rm -rf $M; [ -z "$PAGE_MOVED_TO" ] || { mkdir -p $M; 
 ls -dt $O/v-* | tail -n +4 | while read -r d; do [ "$d" = "$(readlink $O/now)" ] || rm -rf "$d"; done          # this one and two before it stay
 bad=0; ask() { local k=() c; [ "$CERT" != self ] || k=(-k); c=$(curl -s -m 10 --noproxy '*' "${k[@]}" --resolve "$1:443:127.0.0.1" -o /dev/null -w '%{http_code}' "${@:3}" "https://$1/$2" || true); say "https://$1/$2 answers $c"; [ "$c" = 200 ] || bad=1; }
 sleep 1; [ -z "$HOME_NAME" ] || ask "$HOME_NAME" v2/info --data-raw '@A'; [ -z "$CARDS_NAME" ] || ask "$CARDS_NAME" v2/info --data-raw '@A'; [ -z "$PAGE_NAME" ] || { ask "$PAGE_NAME" chat.html; ask "$PAGE_NAME" sw.js; }; [ -z "$PAGE_MOVED_TO" ] || ask "$HOME_NAME" chat.html
+[ -z "$CALLS" ] || { if systemctl is-active -q coturn && (exec 3<>"/dev/tcp/$IP/3478") 2>/dev/null; then say 'the relay for calls answers'; else say 'the relay for calls does not answer: journalctl -u coturn, and nft -c -f /etc/artichat/relay.nft'; bad=1; fi; }
 [ $bad = 0 ] || die 'not all of it answers. Look: nginx -t, systemctl status nginx, journalctl -u nginx'
 [ -z "$PAGE_NAME" ] || say "the page: sha256 $(sha256sum $O/now/build/site/chat.html | cut -c1-64)"; say 'done'
