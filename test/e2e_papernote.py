@@ -38,7 +38,24 @@ try:
         ok(a.evaluate("document.querySelector('dialog').scrollWidth <= document.querySelector('dialog').clientWidth"), 'nothing is wider than the window')
         a.locator('.note1', has_text='proton.me').locator('button').click(); a.keyboard.press('Control+a' if sys.platform != 'darwin' else 'Meta+a'); a.keyboard.press('Delete'); a.keyboard.press('Enter'); ok(until(lambda: not any('proton.me' in x for x in rows())), 'emptied: it is taken away', rows())
         a.reload(); a.wait_for_selector('#me'); a.click('#me'); ok(until(lambda: any('In the safe' in x for x in rows())), 'and it is there after a reload', rows()); d = a.locator('#devs .dev', has_text='In the safe'); d.locator('button:has-text("Block")').click(); ok('In the safe' in a.inner_text('#suret'), 'the question says which one', a.inner_text('#suret')); a.click('#sureyes')
-        ok(until(lambda: any('blocked' in x and 'In the safe' in x and 'change' not in x for x in rows())), 'a blocked one still says which it was', rows()); ok(not errs, 'no error in the page', errs)
+        ok(until(lambda: any('blocked' in x and 'In the safe' in x and 'change' not in x for x in rows())), 'a blocked one still says which it was', rows()); a.click('dialog >> text=Close'); a.wait_for_selector('dialog', state='hidden')
+        # a double tap on Close: the second tap must not answer the question that has come up under the finger ("I have saved it"), nor shut it
+        def twice(x, gap): r = a.locator('.shut').bounding_box(); x, y = r['x'] + r['width'] * x, r['y'] + r['height'] / 2; a.mouse.click(x, y); a.wait_for_timeout(gap); a.mouse.click(x, y); a.wait_for_timeout(700)
+        for w, x, gap in ((390, .5, 60), (390, .92, 250), (360, .7, 120), (412, .92, 120)):
+            a.set_viewport_size({'width': w, 'height': 780}); paper(); line = a.inner_text('#papertext'); twice(x, gap); up = a.locator('#papertext').count() == 1; ok(up and a.inner_text('#papertext') == line and 'Have you saved the line?' in a.inner_text('dialog'), f'two quick taps on Close, {w} wide, at {x}: it asks, and the line is still there', up)
+            if up: a.click('.shut'); a.wait_for_selector('dialog', state='hidden')
+        # a thumb that drifts, and one that taps on and on
+        a.set_viewport_size({'width': 390, 'height': 780})
+        for what, taps in (('35 px beside the first', [(0, 0), (-35, 150)]), ('50 px beside it', [(0, 0), (-50, 60)]), ('five quick ones', [(0, 0)] + [(0, 150)] * 4)):
+            paper(); r = a.locator('.shut').bounding_box(); x, y = r['x'] + r['width'] * .92, r['y'] + r['height'] / 2
+            for dx, gap in taps: a.wait_for_timeout(gap); a.mouse.click(x + dx, y)
+            a.wait_for_timeout(700); up = a.locator('#papertext').count() == 1; ok(up and 'Have you saved the line?' in a.inner_text('dialog'), f'taps on Close, {what}: the question stands', up)
+            if up: a.click('.shut'); a.wait_for_selector('dialog', state='hidden')
+        # the same on a phone that is busy: the second tap is made in time and comes to the page 700 ms later
+        a.set_viewport_size({'width': 390, 'height': 780}); paper(); a.evaluate("""async () => { const r = document.querySelector('.shut').getBoundingClientRect(), x = r.x + r.width * .92, y = r.y + r.height / 2, tap = () => new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }), l = document.querySelector('.shut'); l.dispatchEvent(tap()); const late = tap(); await new Promise((f) => setTimeout(f, 700)); window.under = document.elementFromPoint(x, y).id; document.elementFromPoint(x, y).dispatchEvent(late); }"""); a.wait_for_timeout(500); up = a.locator('#papertext').count() == 1; ok(up and a.evaluate('window.under') == 'kept', 'the second tap reaches a busy page late: it does not say "I have saved it" either', [up, a.evaluate('window.under')])
+        if up: a.click('.shut'); a.wait_for_selector('dialog', state='hidden')
+        a.evaluate("document.addEventListener('click', () => { window.got = (window.got || 0) + 1; })"); a.click('#me'); a.locator('.shut').scroll_into_view_if_needed(); r = a.locator('.shut').bounding_box(); x, y = r['x'] + r['width'] / 2, r['y'] + r['height'] / 2; a.evaluate('window.got = 0'); a.mouse.click(x, y); a.mouse.click(x, y); one_ = a.evaluate('window.got'); a.mouse.click(5, 5); a.mouse.click(x, y); ok(one_ == 1 and a.evaluate('window.got') == 3, 'the second tap does not reach the page under the window; one elsewhere does, and then one in the same place too', [one_, a.evaluate('window.got')]); until(lambda: not a.evaluate('!!history.state?.ac')); a.reload(); a.wait_for_selector('#me')
+        a.click('#me'); ok(until(lambda: 'not saved' in a.inner_text('dialog')), 'and who does not say so has not saved it', a.inner_text('dialog')[:300]); ok(not errs, 'no error in the page', errs)
 finally:
     for x in srv.values(): x.kill()
 print(f'{n - bad} of {n} ok'); sys.exit(1 if bad else 0)

@@ -1,4 +1,4 @@
-# The Node tests, on each version of Node that we say works. The browser tests are run by hand (README.md, Tests).
+# The Node tests, on each version of Node that we say works, in three parts. The browser tests are run by hand (README.md, Tests).
 name: test
 on:
   push:
@@ -14,6 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['22.20', '24', '26']
+        part: ['1/3', '2/3', '3/3']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -22,3 +23,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+        env:
+          PART: ${{ matrix.part }}

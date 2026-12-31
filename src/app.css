@@ -44,13 +44,12 @@ label .small{display:block;font-weight:400}
 label.c{display:flex;gap:.7rem;align-items:center;font-weight:400;min-height:2.75rem;margin:.2rem 0}
 label.c input{margin:0}
 summary{cursor:pointer}
-details[open]>summary{margin-bottom:.4rem}
 .row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
 .grow{flex:1;min-width:0}
 .mid{justify-content:center;margin-top:1.2rem}
 .yn,.end{justify-content:flex-end}
 .end{margin-top:1.4rem}
-.alt{display:flex;flex-direction:column;align-items:flex-start;margin-top:.8rem}
+.alt #wrongmail,.part #wrongmail{margin:.6rem 0}.alt{display:flex;flex-direction:column;align-items:flex-start;margin-top:.8rem}
 
 /* list and conversation */
 .two{display:grid;grid-template-columns:24rem minmax(0,1fr);height:100%}
@@ -138,22 +137,31 @@ details[open]>summary{margin-bottom:.4rem}
 .bar.call .grow{overflow-wrap:anywhere}
 .bar.call .said+.row{margin-top:.5rem}
 button.red{background:var(--hot);border-color:var(--hot);color:var(--bg)}
-dialog{border:0;border-radius:22px;background:var(--card);color:inherit;width:min(32rem,calc(100vw - 1.5rem));max-height:88dvh;padding:1.5rem;box-shadow:0 1.2rem 4rem rgba(10,16,30,.35)}
+dialog{border:0;border-radius:22px;background:var(--card);color:inherit;width:min(32rem,calc(100vw - 1.5rem));max-height:88dvh;--in:1.5rem;padding:var(--in);box-shadow:0 1.2rem 4rem rgba(10,16,30,.35)}
+/* large text on a small screen: a long address breaks, a button's word does not, and in a row the button goes to a line of its own */
+dialog,.ask{overflow-wrap:anywhere}button{overflow-wrap:normal}.act,.alt button{overflow-wrap:anywhere;text-align:left}
 dialog::backdrop{background:rgba(10,16,30,.55)}
 dialog>h2{font-size:1.375rem;letter-spacing:-.02em;margin-bottom:.4rem}
 dialog h2:not(:first-child){font-size:1rem;margin-top:1.6rem}
-.digits{font:600 2.25rem/1.2 Lexend,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.1em;text-align:center;margin:1rem 0}
-#mailcode{font-size:1.6rem;font-weight:600;letter-spacing:.25em}
+/* the way out: the window's own foot, and no button among the others. --in is the window's padding */
+dialog>.end>.shut{flex:0 0 calc(100% + 2*var(--in));margin:1.1rem calc(-1*var(--in)) calc(-1*var(--in));border:0;border-top:1.5px solid var(--line);border-radius:0 0 22px 22px;min-height:3.6rem}
+dialog>.end>.shut:only-child{margin-top:0}
+dialog>.end>.shut:focus-visible{outline-offset:-6px}
+/* a question with its own two answers: no third way out under them */
+dialog:has(#devyes)>.end{display:none}
+#dlg .digits{display:block}.digits+br{display:none}
+.digits{overflow-wrap:normal;font:600 min(2.25rem,10vw)/1.2 Lexend,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.1em;text-align:center;margin:1rem 0}
+#mailcode{font-size:min(1.6rem,7vw);padding-left:min(.85rem,3.5vw);padding-right:0;font-weight:600;letter-spacing:.25em}
 .code{font-family:ui-monospace,Menlo,monospace;font-size:.8125rem;overflow-wrap:anywhere;background:var(--on);border-radius:12px;padding:.7rem .9rem}
-.dev{display:flex;justify-content:space-between;gap:.6rem;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--line);min-height:3.4rem}
-.dev.set{margin-top:.6rem}
-.dev .small{display:block}
-.dev .grow{overflow-wrap:anywhere}
+.dev{display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;padding:.6rem 0;min-height:3.75rem;margin:0}
+.dev .small{display:block}.dev>:is(button,input){margin-left:auto}
+.dev .grow{overflow-wrap:anywhere;flex-basis:5rem}
+.dev>.small:not(.grow){max-width:40%;text-align:right}
 .dev[hidden]{display:none}
+label.dev{font-size:1rem;cursor:pointer}label.dev input{margin-top:0}
 #dt:focus{outline:0}
 #mfind{margin:.3rem 0 .5rem;width:100%}
 #mnone:empty{display:none}
-.block,#blockone{margin-top:.7rem}
 /* on or off, seen at a glance: the button is as high as a thumb, the switch is drawn in it */
 .switch{flex:none;position:relative;width:3.25rem;height:2.75rem;padding:0;border:0;border-radius:1rem;background:transparent}
 .switch::before{content:'';position:absolute;inset:.375rem 0;border-radius:1rem;background:var(--edge)}
@@ -161,21 +169,27 @@ dialog h2:not(:first-child){font-size:1rem;margin-top:1.6rem}
 .switch[aria-checked=true]::before{background:var(--ok)}.switch[aria-checked=true]::after{left:1.525rem}
 @media(hover:hover){.switch:hover{background:transparent}}
 @media(prefers-reduced-motion:reduce){.switch::after{transition:none}}
-/* the window of a group: its parts are light fields, and the line is only between two rows */
-.sheet .part{background:var(--on);border-radius:16px;padding:.15rem .9rem;margin-top:1rem}
-.sheet .part>.dev,.sheet .part>.block,.sheet .part>#blockone,.sheet .part>.nameit{margin:0}.sheet .part>:not([hidden])~:not([hidden]){border-top:1px solid var(--line)}
+@media(forced-colors:active){.switch::before{border:1px solid ButtonText;background:ButtonFace}.switch::after{background:ButtonText}.switch[aria-checked=true]::before{background:Highlight}.switch[aria-checked=true]::after{background:HighlightText}}
+/* what stands in a window: light fields (part), a row for each thing, and a thin line between two rows. A cell is a row with something of its own in it, act a row that one presses, under the small words below a field. What is folded (details) is such a field too */
+.part,details{background:var(--on);border-radius:16px;padding:.15rem .9rem;margin-top:1rem}
+.part>:not([hidden])~:not([hidden]),:is(#devs,#blocked,#blockone)>*+*{border-top:1px solid var(--line)}
 /* searched, and nobody left in it */
-.sheet .part:not(:has(>:not([hidden]))),.sheet h3:not(:has(+.part>:not([hidden]))){display:none}
-.sheet .dev{border-bottom:0;min-height:3.75rem;gap:.8rem}.sheet .grow{font-weight:500}.sheet .grow .small{font-weight:400}
-.sheet .face{--s:2.4rem}
-.sheet .part button.q{background:var(--card);border-color:transparent;font-size:.9375rem;padding:.4rem .9rem}
-.sheet .part>.block,.sheet .part>#blockone{padding:.3rem 0}
-.sheet #leave,.sheet #blockone>button:only-child{display:block;width:100%;text-align:left;background:transparent;padding:.4rem 0;font-size:1rem}.sheet #leave{color:var(--hot)}
-.sheet .part>#blockone:has(p){padding:.8rem 0}
-.sheet .nameit{padding:.8rem 0}.sheet .nameit label{margin-top:0}
-.sheet .under{margin:.55rem .2rem 0}.sheet h3{margin-top:1.5rem}.sheet h3+.part{margin-top:.4rem}
+.part:not(:has(>:not([hidden]))),h3:not(:has(+.part>:not([hidden]))):has(+.part){display:none}
+.part .grow{font-weight:500}.part .grow .small{font-weight:400}
+.part .face{--s:2.4rem}
+.part :is(h2,h3){font-size:1rem;margin:0}
+.cell{padding:.8rem 0}.cell>*{margin-bottom:0}.cell>:first-child{margin-top:0}.cell>*+:is(button,.row){margin-top:.8rem}.part+.row{margin-top:1.2rem}
+.cell>.hot:empty,.cell>.small:empty{margin:0}
+#blockone>p{padding:.8rem 0 .3rem;margin:0}
+.part button.q,details button.q{background:var(--card);border-color:transparent;font-size:.9375rem;padding:.4rem .9rem}
+.part button.act{display:block;width:100%;min-height:3.35rem;text-align:left;background:transparent;border-width:0;border-radius:0;padding:.4rem 0;font-size:1rem}.part button.act.hot{color:var(--hot)}
+@media(hover:hover){.part button.q:hover,details button.q:hover{border-color:var(--edge)}.part button.act:hover{text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.25em}}
+.under{margin:.55rem .2rem 0}h3:has(+.part){margin-top:1.5rem}:is(h2,h3)+.part{margin-top:.5rem}
+summary{display:flex;align-items:center;justify-content:space-between;gap:.8rem;min-height:3.35rem;padding:.6rem 0;font-weight:500;list-style:none}summary::-webkit-details-marker{display:none}
+summary::after{content:'';flex:none;width:.5rem;height:.5rem;margin:0 .3rem .25rem 0;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(45deg)}details[open]>summary::after{transform:rotate(225deg);margin-bottom:-.25rem}
+details[open]{padding-bottom:.9rem}details>summary+*{margin-top:0}details .part{background:none;border-radius:0;padding:0}details .part>.cell:first-child{padding-top:.2rem}details .part>.cell:last-child{padding-bottom:0}
+.part .code,details .code{background:var(--card)}
 #putaway{margin:0 1rem 1.5rem}
-.dev+.row{margin-top:1rem}
 img.pic{max-width:100%;max-height:18rem;border-radius:14px;display:block;cursor:pointer}
 /* a picture on the whole screen: night around it, in light and dark */
 dialog.view{--ink:#fff;--mute:#aebad0;--edge:#5d6f96;--on:#2a3c64;--accent:#fff;--accentink:#14213d;--accenthot:#d5dbe5;--focus:#8fb4ff;background:#0a101e;color:#fff;width:100vw;max-width:none;height:var(--h,100dvh);max-height:none;margin:0;border-radius:0;padding:max(.9rem,env(safe-area-inset-top)) 0 max(.9rem,env(safe-area-inset-bottom));box-shadow:none;overflow:hidden}
@@ -184,15 +198,16 @@ dialog.view[open]{display:flex;flex-direction:column;gap:.7rem}
 .view>p{margin:0;padding:0 1.2rem}
 .view>p:empty{display:none}
 .view>.end{margin:0;padding:0 1.2rem}
+.view>.end>.shut{flex:none;margin:0;border:1.5px solid var(--edge);border-radius:12px;min-height:2.75rem}
 .pane{flex:1;min-height:0;cursor:zoom-in}
 .pane.near{display:grid;overflow:auto;cursor:zoom-out;overscroll-behavior:contain}
 .pane:focus-visible{outline-offset:-3px}
 img.big{display:block;width:100%;height:100%;object-fit:contain}
 .near>img.big{height:auto;max-width:none;margin:auto}
-.offer{display:grid;gap:.6rem;justify-items:start;margin-top:.8rem}
+.offer{display:grid;gap:.6rem;justify-items:start;margin-top:1rem}.offer>p{width:100%;margin:0;padding:.8rem .9rem;background:var(--on);border-radius:16px;overflow-wrap:anywhere}
 .back{display:none}
 
-@media(pointer:coarse){button,summary{touch-action:manipulation}summary{box-sizing:border-box;min-height:2.75rem;padding-block:max(.3rem,calc((2.75rem - 1.5em)/2))}}
+@media(pointer:coarse){button,summary{touch-action:manipulation}}
 
 /* a phone: one of the two at a time */
 @media(max-width:44rem){
@@ -200,7 +215,7 @@ img.big{display:block;width:100%;height:100%;object-fit:contain}
 /* back is what a thumb presses most: the whole corner, from the edge of the screen and as high as the row; no circle beside it, that one hits instead (the name and the address open what is about the person) */
 .talk>.top .back{align-self:stretch;width:4.5rem;min-height:4.25rem;padding:env(safe-area-inset-top) 0 0;margin:calc(-1*max(.7rem,env(safe-area-inset-top))) -.3rem -.7rem -1rem;border:0;border-radius:0}.talk>.top .back:focus-visible{outline-offset:-3px}
 .talk>.top .face{display:none}
-dialog{margin:calc(var(--y,0px) + max(.75rem,env(safe-area-inset-top))) auto auto;max-height:calc(var(--h,100dvh) - 1.5rem - env(safe-area-inset-top));overscroll-behavior:contain;padding:1.3rem}
+dialog{margin:calc(var(--y,0px) + max(.75rem,env(safe-area-inset-top))) auto auto;max-height:calc(var(--h,100dvh) - 1.5rem - env(safe-area-inset-top));overscroll-behavior:contain;--in:1.3rem;padding:var(--in)}
 .two{grid-template-columns:minmax(0,1fr)}
 .two.open .side{display:none}
 .two:not(.open) .talk{display:none}
@@ -235,15 +250,14 @@ dialog{margin:calc(var(--y,0px) + max(.75rem,env(safe-area-inset-top))) auto aut
 .todo button.t{min-height:2.75rem}
 .todo .small{text-align:center;margin:.2rem 0 0}
 .todo .hot{margin:0}
-.square{display:block;width:12rem;height:12rem;margin:.8rem auto;background:#fff;fill:#14213d;border-radius:12px}
+.square{display:block;width:min(12rem,100%);aspect-ratio:1;margin:.8rem auto;background:#fff;fill:#14213d;border-radius:12px}
 .web{overflow-wrap:anywhere;font-weight:600}
-#devs{margin-bottom:.9rem}
-.self{display:flex;gap:.9rem;align-items:center;margin:.8rem 0 1rem}
+.self{display:flex;gap:.9rem;align-items:center;padding:.8rem 0}
 .self b,.self .small{display:block;overflow-wrap:anywhere}
 .self b{font-weight:600;font-size:1.125rem}
-.self .face{--s:3.4rem}
+.part .self .face{--s:3.1rem}
 p.need{margin:1rem 0;font-size:.9375rem}
-#wrongmail,#maillater{padding-left:0}
+.alt .t,#over{padding-left:0}#over{margin-top:1rem}
 .one{white-space:nowrap}
 
 /* the information page */
@@ -265,7 +279,7 @@ p.need{margin:1rem 0;font-size:.9375rem}
 
 /* a step of its own on the whole screen */
 dialog.sure{width:min(25rem,calc(100vw - 2.5rem));margin:auto;overflow-wrap:anywhere}
-dialog.whole{background:var(--bg);width:100vw;max-width:none;height:var(--h,100dvh);max-height:none;margin:0;border-radius:0;padding:max(7dvh,2rem) max(1.5rem,calc(50vw - 12rem)) 2rem;box-shadow:none}
+dialog.whole{background:var(--bg);width:100vw;max-width:none;height:var(--h,100dvh);max-height:none;margin:0;border-radius:0;padding:max(7dvh,2rem) max(min(1.5rem,6.2vw),calc(50vw - 12rem)) 2rem;box-shadow:none}
 dialog.whole::backdrop{background:var(--bg)}
 dialog.whole>h2{font-size:1.75rem;letter-spacing:-.025em}
 /* a computer: night to the left, what to do to the right */
@@ -283,7 +297,7 @@ dialog.whole>h2{font-size:1.75rem;letter-spacing:-.025em}
 .called{overflow-wrap:anywhere}
 .called b{font-weight:600;color:var(--ink)}
 .called .t{font:inherit;font-weight:400;color:inherit;text-decoration-thickness:1px;min-height:0;padding:.9rem .6rem;margin:-.9rem -.6rem;position:relative}
-.nameit{margin:.8rem 0 1.2rem}
+.nameit{margin:.6rem 0 .2rem}
 /* who one talks with: the face, the name and the line under it are one button, as large as the place between Back and the edge */
 .who{position:relative;display:flex;align-items:center;gap:.7rem}
 .who button{display:block;max-width:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
