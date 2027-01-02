@@ -111,6 +111,7 @@ summary{cursor:pointer}
 .m .file>span{min-width:0}
 .m .file .small{display:block;font-weight:400}
 .type{flex:none;display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:10px;background:var(--well);color:var(--ink);font:600 .68rem/1 Lexend,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+:has(>.savepdf){display:flex;flex-wrap:wrap;align-items:center}:has(>.savepdf)>.file{flex:0 1 auto}.m .savepdf{min-height:2.75rem;padding-inline:.9rem;margin-left:auto}:has(>.savepdf)>.small{flex-basis:100%}:has(>.savepdf)>.small:empty{display:none}
 .m.me .file{background:var(--tile)}
 .m.me .type{background:var(--bg)}
 @media(hover:hover){.m .file:hover{text-decoration:underline}.m .file .small{text-decoration:none}}
@@ -140,7 +141,7 @@ summary{cursor:pointer}
 .bar.call .said{margin:0}
 .bar.call .grow{overflow-wrap:anywhere}
 .bar.call .row:has(#callyes){justify-content:flex-end}.bar.call .row:has(#callyes) .grow{flex-basis:auto}
-.bar.call .grow{max-height:30dvh;overflow-y:auto}.bar.call .keys{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.6rem;margin-left:auto}.bar.call .row.other .grow{flex-basis:9rem}
+.time{display:inline-block;min-width:2.9em;white-space:nowrap;overflow-wrap:normal}.bar.call .grow{max-height:30dvh;overflow-y:auto}.bar.call .keys{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.6rem;margin-left:auto}.bar.call .row.other .grow{flex-basis:9rem}.bar.call .row:not(.other) .grow:has(#calltime){min-width:min-content;overflow-wrap:break-word}
 .bar.call .row+.row{margin-top:.5rem}
 .ways{display:grid;gap:.6rem;margin-top:1rem}.ways.pair{grid-template-columns:1fr 1fr;margin-top:.6rem}.ways button{padding-inline:.4rem}
 /* a call in the ear: the same dark in the light and the dark look */

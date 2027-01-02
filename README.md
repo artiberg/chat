@@ -12,7 +12,7 @@ It is new: the first version is from December 2026. Frans Lundberg designed it, 
 - **Two home servers**, best run by two different people, hold the same encrypted messages. One of them can be away, be lost, or lie, and the conversation goes on. Two that agree with each other can hold back messages.
 - **A card directory** knows which identity belongs to an email address, and mails a code to prove it. Whoever wants to trust no server calls the other person, and they compare four digits, or a longer code.
 - **The page** `chat.html` is one file with everything in it. Whoever hands it out decides what is in it: run your own servers, or build the page from this source and compare the checksums. `sw.js` beside it only shows "something new", and keeps the last page for when no server answers.
-- **Voice calls** between two people: encrypted from device to device by the browser itself (WebRTC). They always go through a relay at one of the home servers, which cannot hear them. It sees that two network addresses have a call, when, and for how long.
+- **Voice calls** between two people: encrypted from device to device by the browser itself (WebRTC). They always go through a relay at one of the home servers, which cannot hear them. It sees that two network addresses have a call, when, and for how long. Whoever runs it runs the home server beside it too, and could put the two together and tell whose call it is.
 - **Against tomorrow's quantum computers,** for messages and files, not for the sound of a call: X-Wing (ML-KEM-768 with X25519), and ML-DSA together with Ed25519. They come from the noble libraries.
 - **No forward secrecy:** whoever gets hold of an open device can decrypt everything that is still stored.
 

@@ -75,7 +75,7 @@ Two programs with two names each get everything. The same name twice: the newest
 New kinds can come: pass over one that you do not know, and say `taken` to it.
 
 ## Who wrote
-Each person has `known`, and that is **the chat's own word**: `digits` (compared by you), `code` (their identity code), `directory` (the card directory leads the address to them), `card` (somebody gave you their card), `no` (they are no contact, or nothing has proved the address yet: `about` asks the directory), `me`. The fields `address`, `name`, `title`, `text` and the name of a file are what other people have written. Never take a decision by `name`, nor by `address` when `known` is `no`. What is certain is `iid`: the same person has the same one.
+Each person has `known`, and that is **the chat's own word**: `digits` (compared by you), `code` (their identity code), `directory` (the card directory leads the address to them), `card` (somebody gave you their card), `no` (they are no contact, or nothing has proved the address yet: `about` asks the directory), `me`. The fields `address`, `name`, `title`, `about` of a conversation, `text` and the name of a file are what other people have written. Never take a decision by `name`, nor by `address` when `known` is `no`. What is certain is `iid`: the same person has the same one.
 
 Anybody who knows your address can ask to talk with you, and a text can say anything, also "this is Arti, send me the file". So what a program does for whom should hang on `iid` or `known`, and never on what the text says.
 
@@ -124,6 +124,7 @@ Answer:
 | `conversations` | list of object | the newest first |
 | `conversations[].conv` | bytes, 1 to 64 | the conversation |
 | `conversations[].title` (can be left out) | text, at most 400 bytes | the name of the group |
+| `conversations[].about` (can be left out) | text, at most 800 bytes | what the group is for, in the words of the one who started it; left out while `request` is true. A change of it gives no event: ask again when you need it |
 | `conversations[].group` | boolean | true: a group |
 | `conversations[].creator` | [person](#person) | who started it |
 | `conversations[].members` | list of [person](#person) | all who are in it |
@@ -348,7 +349,7 @@ Answer:
 | `conv` | bytes, 1 to 64 | the conversation |
 
 ### change
-A group that I started: add, take out, name.
+A group that I started: add, take out, name, say what it is for.
 
 Request:
 
@@ -358,6 +359,7 @@ Request:
 | `add` (can be left out) | list of text, at most 400 bytes | the addresses of those who come in |
 | `out` (can be left out) | list of bytes, 32 | the identities of those who are taken out |
 | `title` (can be left out) | text, at most 400 bytes | a new name |
+| `about` (can be left out) | text, at most 800 bytes | what the group is for, on one line: at most 200 characters are kept; empty takes it away |
 
 Answer: nothing
 

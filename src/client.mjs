@@ -20,6 +20,8 @@ export class Blocked extends Error { constructor() { super('This device has been
 
 const twin = (name) => Object.assign(new Error(`${name} has another key than before. Either they have made a new identity, or somebody pretends to be them. Ask them first, on another channel.`), { code: 'twin' });
 const cut = (title) => [...String(title)].slice(0, 80).join('');
+/** What a group is for, in the words of the one who started it: one short text on one line. What is no text is none: a list is never refused for it. */
+export const ABOUT = 200; const cutAbout = (s) => (typeof s === 'string' ? [...s.slice(0, 20 * ABOUT).replace(/\s+/g, ' ').trim()].slice(0, ABOUT).join('').trim() : '');
 /** The server refuses just this, whatever it is: it is laid aside, and what comes after it goes on. field: it does not fit the table of operations. refused: a word that says.mjs does not know. */
 const refused = (e) => ['bad', 'field', 'broken', 'refused'].includes(e.code);
 /** A server's own words are not passed on in what I tell the person. */
@@ -30,7 +32,7 @@ const STORE = 2;          // the form of what a device keeps
 /** Two answers to a conversation with one and the same time: the no wins. wrote() writes its yes just after the yes that it stands for, and so does a no from a device whose clock is behind. null: not that. */
 const NOTE = 200;          // letters in the note on a paper device
 const nay = (k, a, b) => (k.startsWith('accept/') && !a.yes !== !b.yes ? !a.yes : null);
-const MADE = new Set(['in', 'named', 'next']);
+const MADE = new Set(['in', 'named', 'next', 'about']);
 const said = (m) => m.kind === 'text' || m.kind === 'file', pick = (l) => l[Math.floor(Math.random() * l.length)];
 const OWNER = new Set(['add', 'block', 'drop', 'unlock']);          // these carry the identity's signature beside the device's
 const answered = new Map();          // how many slots this page has answered for a name and digits: of all clients, for the page makes a new one at each try
@@ -80,7 +82,7 @@ export class Client {
     this.S = this.fresh(); const get = async (k) => { const b = await this.store.get(k); if (!b) return null; try { return JSON.parse(new TextDecoder().decode(P.decrypt(this.me.local, b, te(k)))); } catch { this.alarm('A part of the local copy could not be read: it is fetched again from the servers.'); return null; } };
     const s = await get('inner'); if (!s) return; for (const k of ['self', 'inbox']) if (!s.boxes[k]) delete s.boxes[k]; Object.assign(this.S, s);
     for (const k of await this.store.keys('c/')) { const x = await get(k); if (!x || !this.selfKeys('conv/' + k.slice(2) + '/').length) continue; this.S.convs[x.c.cid] = x.c; Object.assign(this.S.boxes, x.boxes); for (const g of x.c.gens) { this.gidx.set(g.key, [x.c, g]); if (g.head) this.cardBox(x.c, g); } }
-    for (const p of ['title/', 'my/', 'block/', 'conv/']) for (const k of this.selfKeys(p)) { const f = this.fits({ ...this.S.self[k], k }); if (!f) { delete this.S.self[k]; continue; } this.S.self[k].v = f.v; if (p === 'conv/') this.addGen(f.v); }
+    for (const p of ['title/', 'about/', 'my/', 'block/', 'conv/']) for (const k of this.selfKeys(p)) { const f = this.fits({ ...this.S.self[k], k }); if (!f) { delete this.S.self[k]; continue; } this.S.self[k].v = f.v; if (p === 'conv/') this.addGen(f.v); }
   }
   async stored() { const t = await this.store.get('outer'); if (!t) return null; const o = JSON.parse(t); return { passcode: !!o.salt, name: o.name }; }
   /** The same one once more changes nothing: another salt would be another form of the same secrets. */
@@ -247,6 +249,7 @@ export class Client {
     if (k.startsWith('away/') && !(Number.isSafeInteger(v.g) && v.g >= 0)) return null;
     if (k.startsWith('block/') && !(typeof v.yes === 'boolean' && Array.isArray(v.stay) && v.stay.length <= 200 && v.stay.every((x) => typeof x === 'string'))) return null;
     // what else would stop the care of a group, or a new card, if it were not what it should be
+    if (k.startsWith('about/') && (typeof v.v !== 'string' || v.v.length > 2 * ABOUT)) return null;
     if ((k.startsWith('title/') || k === 'my/display') && (typeof v.v !== 'string' || v.v.length > 200)) return null; if (k === 'my/servers') try { if (!Array.isArray(v.v) || J(M.normServers(v.v)) !== J(v.v)) return null; } catch { return null; }
     return { k, v, t };
   }
@@ -263,7 +266,7 @@ export class Client {
     if (k.startsWith('accept/') ? old?.v.yes === false && v.yes : k.startsWith('block/') && old?.v.yes && !v.yes) this.anew();
     if (k.startsWith('push/') && this.running) this.ensure();
     if (k === 'card/' + this.outer.iid) this.newMyCard(unb64u(v.card));
-    if (k.startsWith('mem/') || k.startsWith('title/')) this.settleLate(); if (k.startsWith('conv/')) this.addGen(v); if (k.startsWith('accept/') || k.startsWith('block/') || (k.startsWith('contact/') && !old)) this.rereadInbox();
+    if (/^(mem|title|about)\//.test(k)) this.settleLate(); if (k.startsWith('conv/')) this.addGen(v); if (k.startsWith('accept/') || k.startsWith('block/') || (k.startsWith('contact/') && !old)) this.rereadInbox();
     if (k.startsWith('dev/') || k.startsWith('card/' + this.outer.iid) || k.startsWith('old/')) this.tendAll();
     return true;
   }
@@ -866,8 +869,10 @@ export class Client {
       q = M.readAsk(this.me, blob); const e = { cid: b64u(q.cid), q: b64u(q.q), i: b64u(q.card.iid), card: b64u(q.card.bytes), at: this.now() }, c = this.S.convs[e.cid], l = this.S.asked ||= []; if (c ? c.creator !== this.outer.iid || !(!this.readHome() || !this.current(c) || this.unread(c) || this.tops(c).some((g) => g.head.members.includes(e.i)) || this.wasIn(c, e.i)) : this.readHome()) return null;          // from nobody in a group of mine: not kept, or many of them would push out the one that is
       if (!l.some((x) => x.q === e.q && x.i === e.i && x.cid === e.cid)) l.push(e); const own = l.filter((x) => x.i === e.i && x.cid === e.cid); if (own.length > 3) l.splice(l.indexOf(own[0]), 1); if (l.length > 1000) l.shift(); this.changed(); return null;
     } catch { /* not a question */ }
-    try { q = M.readAnswer(this.me, blob); } catch { return undefined; } const c = this.S.convs[b64u(q.cid)]; if (!c?.q || c.q !== b64u(q.q) || !this.cardOf(c.creator) || !q.good(this.cardOf(c.creator))) return null;
-    let t; try { t = M.readTicket(this.me, q.ticket); } catch { return null; } if (!eq(t.cid, q.cid)) return null; const k = this.inbox(q.ticket); if (!k) return k; delete c.q; this.more(c); c.read = Math.max(c.read ?? -1, c.qd ?? -1); this.touch(c); if (this.away(c)) setTimeout(() => this.askAll(), 0); return k;
+    try { q = M.readAnswer(this.me, blob); } catch { return undefined; } const c = this.S.convs[b64u(q.cid)], k0 = c && this.cardOf(c.creator);
+    if (c && this.heard(c) && c.creator !== this.outer.iid && c.q !== b64u(q.q) && c.qa !== b64u(q.q) && k0 && q.good(k0)) return { wait: c.cid + '/answer', g: this.today(), most: 4 };          // the answer to another device of mine, which reads the same inbox: it stays there for that one. The newest four of a group, so they do not pile up
+    if (!c?.q || c.q !== b64u(q.q) || !this.cardOf(c.creator) || !q.good(this.cardOf(c.creator))) return null;
+    let t; try { t = M.readTicket(this.me, q.ticket); } catch { return null; } if (!eq(t.cid, q.cid)) return null; const k = this.inbox(q.ticket); if (!k) return k; c.qa = c.q; delete c.q; this.more(c); c.read = Math.max(c.read ?? -1, c.qd ?? -1); this.touch(c); if (this.away(c)) setTimeout(() => this.askAll(), 0); return k;
   }
   readHome() { return this.readNow(this.outer.servers, this.S.askMs); }
   /** Has this person been in it, as far as I know? */
@@ -876,6 +881,14 @@ export class Client {
   maybeIn({ cid, i, at }) {
     const c = this.S.convs[cid]; if (!c || c.creator !== this.outer.iid) return false; if (!this.current(c) || this.unread(c)) return true;
     return this.wasIn(c, i) && (!this.tops(c).some((g) => g.head.members.includes(i)) || this.mem(c, i)?.v.in === false) && Math.abs(this.now() - (at || 0)) < DAY;
+  }
+  /** A list that an older version of this app has read: what the group is for was passed over then, and nothing reads that list again. So it is read once more, at the start and then every five minutes, until a server gives it, or all have answered and none has it any more. */
+  async aboutLate() {
+    if (this.lateAbout) return; this.lateAbout = true;
+    try { for (const c of Object.values(this.S.convs)) { const g = this.current(c), h = g?.head; if (!h?.b || !h.title || h.about !== undefined || !this.heard(c)) continue; let all = true, about;
+      for (const u of g.servers) try { const cap = this.cap(c, g), { blobs } = await this.net(u, 'get', { ...this.rd(cap), hashes: [h.b] }), b = blobs[0] && unb64u(blobs[0]); if (b && bh(b) === h.b) { about = cutAbout(parse(M.openMsg(cap, b).body).about); break; } } catch (e) { all = false; this.log('about', u, e.message); }
+      if (!this.running) return; if (about === undefined && !all) continue; h.about = about || ''; this.touch(c); this.changed(c.cid); this.onchange(); }
+    } catch (e) { this.log('about', e.message); /* nobody waits for it: an error that got out would end a program */ } finally { this.lateAbout = false; }
   }
   /** Questions are answered when this device has read its own store: it may have been away itself. Only a member gets an answer, at most five a day; to anybody else, nothing at all. */
   answer() {
@@ -912,7 +925,7 @@ export class Client {
   /** Every card is checked once for each time the app is opened: 24 ms on a slow phone. Beforehand and with pauses, so that a hundred of them do not hold up the page when it draws its first list. */
   async readCards() { let t = Date.now(); for (const k of [...Object.keys(this.S.self).filter((x) => x.startsWith('card/')).map((x) => x.slice(5)), ...Object.keys(this.S.cards || {})]) { try { this.cardOf(k); } catch { /* it is refused where it is used */ } if (Date.now() - t > 25) { await breathe(); if (this.gone) throw new Blocked(); t = Date.now(); } } }
   start() { this.halted = false;
-    this.running = true; this.opens = false; for (const c of Object.values(this.S.convs)) this.known(c); for (const d of this.S.done || []) { d.busy = false; d.disk = 1; } setTimeout(() => { this.tell(); this.tendAll(); this.listed().catch(() => {}); this.settleSoon(); if (this.running && this.S.asked?.length) { this.count(); if (this.S.asked.every((e) => Math.abs(this.now() - e.at) > 2000)) this.answer(); /* they lay here already: what is just coming in is answered together */ } }, 0); this.loops = new Map(); this.polled = new Map(); this.failed = new Set(); this.checkClock().catch(() => {}); this.run = (this.run || 0) + 1; this.patience(); this.ensure(); this.copyT = setInterval(() => { this.copy().catch((e) => this.log('copy', e.message)); this.work(); this.finish(); this.press(); this.answer(); this.awake(); this.askAll(); if (Object.values(this.S.convs).some((c) => this.stray(c))) this.settleSoon(); for (const c of Object.values(this.S.convs)) for (const g of c.gens) if (g.head?.lack?.length) this.getCards(c, g).catch((e) => this.log('cards', e.message)); for (const u of this.servers()) if (this.todo(u)) this.kick(u); }, 2000); this.tendT = setInterval(() => { this.tendAll(); this.checkForks(); this.settleSoon(); this.sweep(); this.renew().catch((e) => this.log('renew', e.message)); this.tidy(); }, this.tendMs); this.sweep();
+    this.running = true; this.opens = false; for (const c of Object.values(this.S.convs)) this.known(c); for (const d of this.S.done || []) { d.busy = false; d.disk = 1; } setTimeout(() => { this.tell(); this.tendAll(); this.listed().catch(() => {}); this.settleSoon(); this.aboutLate(); if (this.running && this.S.asked?.length) { this.count(); if (this.S.asked.every((e) => Math.abs(this.now() - e.at) > 2000)) this.answer(); /* they lay here already: what is just coming in is answered together */ } }, 0); this.loops = new Map(); this.polled = new Map(); this.failed = new Set(); this.checkClock().catch(() => {}); this.run = (this.run || 0) + 1; this.patience(); this.ensure(); this.copyT = setInterval(() => { this.copy().catch((e) => this.log('copy', e.message)); this.work(); this.finish(); this.press(); this.answer(); this.awake(); this.askAll(); if (Object.values(this.S.convs).some((c) => this.stray(c))) this.settleSoon(); for (const c of Object.values(this.S.convs)) for (const g of c.gens) if (g.head?.lack?.length) this.getCards(c, g).catch((e) => this.log('cards', e.message)); for (const u of this.servers()) if (this.todo(u)) this.kick(u); }, 2000); this.tendT = setInterval(() => { this.tendAll(); this.aboutLate(); this.checkForks(); this.settleSoon(); this.sweep(); this.renew().catch((e) => this.log('renew', e.message)); this.tidy(); }, this.tendMs); this.sweep();
   }
   /** halted: what a server still answers is not written down any more: another one may have opened here meanwhile, and stored a newer form. It is asked again then. */
   stop() { if (this.countT) this.counted(true); this.running = false; this.halted = true; clearInterval(this.copyT); clearInterval(this.tendT); clearTimeout(this.settleT); clearTimeout(this.lateT); clearInterval(this.countT); this.countT = 0; clearTimeout(this.reT); clearTimeout(this.pushT); clearTimeout(this.slowT); this.settleT = 0; for (const a of this.aborts.values()) a.abort(); for (const k of this.kicks.values()) k(); for (const n of [...this.naps]) n(); }
@@ -1032,7 +1045,7 @@ export class Client {
   }
   /** A part of a conversation that I have not answered stays at the server, but not without end: the inbox has room for 500, and one stranger could fill it so that nobody else reaches me. The newest 17 of each stay (of a contact's chats all: a program may begin one for each task), 200 in all of those I know and 200 of strangers, who cannot push out the others. Of who has the most, and among equals of one by chance (else those who came first could shut out all others, or the last ones push out all before), the oldest by their number are taken away (not by when they came: a server chooses that). (cid: or the iid of a stranger, whose groups wait until I have accepted them: five.) */
   hold(url, h, cid, g, most = 17) {
-    const l = this.S.stay ||= []; if (l.some((x) => x.h === h && x.url === url)) return false; l.push({ url, h, cid, g }); const mine = (x) => { const c = this.S.convs[x.cid]; return !!this.S.self['contact/' + (c ? c.creator : x.cid)] || (!!c && this.answered(c)); }, own = mine({ cid }), here = l.filter((x) => x.url === url && mine(x) === own), n = new Map(); for (const x of here) n.set(x.cid, (n.get(x.cid) || 0) + 1);
+    const l = this.S.stay ||= []; if (l.some((x) => x.h === h && x.url === url)) return false; l.push({ url, h, cid, g }); const mine = (x) => { const c = this.S.convs[x.cid.split('/')[0]]; return !!this.S.self['contact/' + (c ? c.creator : x.cid)] || (!!c && this.answered(c)); }, own = mine({ cid }), here = l.filter((x) => x.url === url && mine(x) === own), n = new Map(); for (const x of here) n.set(x.cid, (n.get(x.cid) || 0) + 1);
     const top = Math.max(...n.values()), full = here.length > 200 ? pick([...n.keys()].filter((k) => n.get(k) === top)) : n.get(cid) > most && !this.S.self['contact/' + cid] ? cid : null; if (!full) return false;
     const old = here.filter((x) => x.cid === full).reduce((a, b) => (b.g < a.g ? b : a)); l.splice(l.indexOf(old), 1); (this.S.done ||= []).push({ url, h: old.h, k: null }); if (here.length >= 200 && !own && !(this.often ||= new Set()).has('')) { this.often.add(''); this.alarm('Very many people you do not know want to reach you. Some of their requests have been let go.'); } if (this.S.convs[full] && !this.isShut(this.S.convs[full].creator) && !(this.often ||= new Set()).has(full)) { this.often.add(full); this.alarm(`Many parts of a request from ${this.nameOf(this.S.convs[full].creator)} are waiting, and the oldest are let go. Accept it or decline it.`); } return true;
   }
@@ -1057,8 +1070,8 @@ export class Client {
     this.putCard(t.card.bytes); this.setSelf(k, { r: b64u(t.r), g: t.g, G: b64u(t.G), creator: from, title: t.title, servers: t.servers }); if (from !== this.outer.iid) this.newsAt = this.now(); return k;
   }
   addGen(v) {
-    const cid = b64u(M.cidOf(unb64u(v.creator), unb64u(v.r))), c = this.S.convs[cid] ||= { cid, creator: v.creator, r: v.r, gens: [], msgs: {}, maxT: 0 };
-    const key = genKey(cid, v.g, unb64u(v.G)); if (c.gens.some((g) => g.key === key)) return;
+    const cid = b64u(M.cidOf(unb64u(v.creator), unb64u(v.r))), had = this.S.convs[cid], c = this.S.convs[cid] ||= { cid, creator: v.creator, r: v.r, gens: [], msgs: {}, maxT: 0 };
+    const key = genKey(cid, v.g, unb64u(v.G)); if (c.gens.some((g) => g.key === key)) return; if (!had || c.gens.find((g) => g.key === c.first)?.g > v.g) c.first = key;          // the list I came in by: what the group is for is told there, once
     const g = { key, g: v.g, G: v.G, title: v.title, servers: v.servers, head: null, at: this.now(), wait: [], tips: [], named: {}, lost: {} }; if (!c.q || !this.away(c)) { this.more(c); delete c.q; } c.gens.push(g); c.gens.sort((a, b) => a.g - b.g); this.gidx.set(key, [c, g]); this.touch(c); if (this.running) this.ensure();
   }
   /** A conversation changed: its sorted messages are made again when asked for. */
@@ -1097,7 +1110,7 @@ export class Client {
   readHead(c, g, m, h, mid, blob) {
     const cr = M.readCard(unb64u(h.by)), members = h.list.map((x) => x[0]); if (h.box !== b64u(this.cap(c, g).addr) || b64u(cr.iid) !== c.creator || !M.verify(cr.pk, 'msg', m.m, m.s) || !members.includes(c.creator) || !members.includes(this.outer.iid)) return false; this.keepCard(cr.bytes);
     const cards = Object.fromEntries(h.list.map(([i, k, x]) => [i, [k, x]])), lack = members.filter((i) => { const k = this.cardOf(i); return i !== this.outer.iid && !(k && bh(M.cardBlob(unb64u(cards[i][0]), k.bytes)) === cards[i][1]); });
-    g.head = { mid, t: m.t, title: cut(h.title || ''), members, b: bh(blob), kc: h.kc, cards, lack }; this.cardBox(c, g); if (m.t <= this.now() + M.AHEAD_MS) c.maxT = Math.max(c.maxT, m.t); this.touch(c); if (c.creator === this.outer.iid) this.settleSoon(); return true;
+    g.head = { mid, t: m.t, title: cut(h.title || ''), about: cutAbout(h.about), members, b: bh(blob), kc: h.kc, cards, lack }; this.cardBox(c, g); if (m.t <= this.now() + M.AHEAD_MS) c.maxT = Math.max(c.maxT, m.t); this.touch(c); if (c.creator === this.outer.iid) this.settleSoon(); return true;
   }
   /** The order at each server is a witness that no writer's clock can change: what lies there after the creator's "next" that names its writer came after they were taken out. Noted for each server,
    *  for what is before it at one of them and after it at the other was only copied late. nx: such a "next", by its hash; outs: who has been named so far at each server; aft: which blobs came after that, and where. */
@@ -1197,7 +1210,11 @@ export class Client {
       if (m.kind === 'next' && this.same(c, at.get(m.g), parse(m.body))) continue;          // begun anew with the same people (renew): no news to anybody. A new name has a line of its own
       const mg = at.get(m.g), nx = c.gens.filter((y) => y.head && y.g > mg.g && y.head.t < m.t), top = Math.max(...nx.map((y) => y.g)); m.old = this.cameAfter(mg, m) || (nx.length > 0 && nx.every((y) => y.g < top || !y.head.members.includes(m.from))); v.msgs.push(m); }                      // old: from somebody who had been taken out, by the order at the servers, or by the writer's own time
     // Somebody has come in, by my own comparison of the lists and not by the creator's word: an app that says nothing of it cannot hide it. Told where the new list begins.
-    const hs = c.gens.filter((g) => g.head).sort((a, b) => a.g - b.g || a.head.t - b.head.t); for (let i = 1; i < hs.length; i++) { if (mine && bye(hs[i].key).length) continue; const was = new Set(hs[i - 1].head.members), who = hs[i].head.members.filter((x) => !was.has(x)); if (who.length && was.has(this.outer.iid)) v.msgs.push({ mid: 'in ' + hs[i].key, g: hs[i].key, from: c.creator, t: hs[i].head.t, shown: Math.min(hs[i].head.t, hs[i].at || hs[i].head.t), kind: 'in', body: J(who) }); const name = hs[i].head.title; if (name && !hs.some((x) => x.g === hs[i].g - 1 && x.head.title === name) && name !== hs[i - 1].head.title && was.has(this.outer.iid)) v.msgs.push({ mid: 'named ' + hs[i].key, g: hs[i].key, from: c.creator, t: hs[i].head.t, shown: Math.min(hs[i].head.t, hs[i].at || hs[i].head.t), kind: 'named', body: name }); }
+    const hs = c.gens.filter((g) => g.head).sort((a, b) => a.g - b.g || a.head.t - b.head.t); if (c.creator !== this.outer.iid) {          // what the group is for, once in the chat for who comes in: by the number of the list I came in by (two devices can add somebody in the same moment), and by that of the first list after the last one that I was taken out of
+      const out = Math.max(-1, ...v.next.filter((y) => at.has(y.g) && Array.isArray(y.outs) && y.outs.includes(this.outer.iid)).map((y) => at.get(y.g).g)), again = out < 0 ? undefined : hs.find((y) => y.g > out)?.g;
+      for (const n of new Set([at.get(c.first)?.g, again])) { const h = hs.find((y) => y.g === n && y.head.about && !(mine && bye(y.key).length)); if (h) v.msgs.push({ mid: 'about ' + h.key, g: h.key, from: c.creator, t: h.head.t, shown: Math.min(h.head.t, h.at || h.head.t), kind: 'about', body: h.head.about }); }
+    }
+    for (let i = 1; i < hs.length; i++) { if (mine && bye(hs[i].key).length) continue; const was = new Set(hs[i - 1].head.members), who = hs[i].head.members.filter((x) => !was.has(x)); if (who.length && was.has(this.outer.iid)) v.msgs.push({ mid: 'in ' + hs[i].key, g: hs[i].key, from: c.creator, t: hs[i].head.t, shown: Math.min(hs[i].head.t, hs[i].at || hs[i].head.t), kind: 'in', body: J(who) }); const name = hs[i].head.title; if (name && !hs.some((x) => x.g === hs[i].g - 1 && x.head.title === name) && name !== hs[i - 1].head.title && was.has(this.outer.iid)) v.msgs.push({ mid: 'named ' + hs[i].key, g: hs[i].key, from: c.creator, t: hs[i].head.t, shown: Math.min(hs[i].head.t, hs[i].at || hs[i].head.t), kind: 'named', body: name }); }
     v.calls = callsOf(v.calls.sort((x, y) => x.t - y.t || (x.mid < y.mid ? -1 : 1))); v.open = [...v.calls.values()].filter((k) => !k.over); v.msgs.sort((x, y) => x.shown - y.shown || (x.mid < y.mid ? -1 : 1)); this.views.set(c.cid, v); const none = (m) => m.kind === 'leave' && this.leaveSays(c.cid, m) === null; v.msgs = v.msgs.filter((m) => !none(m)); v.count = v.count.filter((m) => !none(m)); return v;
   }
   newConv(iids, title = '') {
@@ -1207,20 +1224,20 @@ export class Client {
   }
   gen({ r, g }, members, title, anew) {
     const cards = members.map((i) => (i === this.outer.iid ? M.readCard(this.cardBytes) : this.cardOf(i))); if (cards.some((c) => !c)) throw new Error('A card is missing'); if (cards.length > M.MOST) throw new Error('At most ' + M.MOST + ' members for now');
-    const w = this.warmed; delete this.warmed; const ok = w && w.g === g && w.sum === J([title, this.outer.servers]) && w.cid === b64u(M.cidOf(this.me.iid, r)), G = ok ? w.G : P.randomBytes(32); this.used = ok ? { G: b64u(G), keys: w.keys } : null; const servers = this.outer.servers, v = { r: b64u(r), g, G: b64u(G), creator: this.outer.iid, title, servers }, cid = b64u(M.cidOf(this.me.iid, r)), before = this.S.convs[cid] ? this.tops(this.S.convs[cid]) : [];
+    const w = this.warmed; delete this.warmed; const ok = w && w.g === g && w.sum === J([title, this.outer.servers]) && w.cid === b64u(M.cidOf(this.me.iid, r)), G = ok ? w.G : P.randomBytes(32); this.used = ok ? { G: b64u(G), keys: w.keys } : null; const servers = this.outer.servers, v = { r: b64u(r), g, G: b64u(G), creator: this.outer.iid, title, servers }, cid = b64u(M.cidOf(this.me.iid, r)), about = this.S.convs[cid] && title ? this.aboutOf(this.S.convs[cid]) : '', before = this.S.convs[cid] ? this.tops(this.S.convs[cid]) : [];
     this.setSelf('conv/' + cid + '/' + b64u(H('gen', G)).slice(0, 22), v); const c = this.S.convs[cid], x = c.gens.find((y) => y.G === v.G), t = c.maxT = Math.max(this.now(), c.maxT + 1);
-    const h = M.makeMsg(this.me, this.cap(c, x), { cid: unb64u(cid), g, t, after: [], kind: 'head', body: J(this.listOf(c, x, cards, title, before, anew)) });
-    x.head = { mid: b64u(h.mid), t, title, members: cards.map((k) => b64u(k.iid)), ...x.pre, b: this.post(x.key, h.blob, false, true) }; delete x.pre; x.till = this.today() + M.KEPT;
+    const h = M.makeMsg(this.me, this.cap(c, x), { cid: unb64u(cid), g, t, after: [], kind: 'head', body: J(this.listOf(c, x, cards, title, about, before, anew)) });
+    x.head = { mid: b64u(h.mid), t, title, about, members: cards.map((k) => b64u(k.iid)), ...x.pre, b: this.post(x.key, h.blob, false, true) }; delete x.pre; x.till = this.today() + M.KEPT;
     const told = new Set((anew ? [] : before).flatMap((y) => y.head.members)); const out = [...told].some((i) => !x.head.members.includes(i)); for (const k of cards) if (!eq(k.iid, this.me.iid)) { const i = b64u(k.iid), needs = !told.has(i) || !!c.missed?.[i]; if (!needs && !(out && k.servers.some((u) => !x.servers.includes(u)))) continue; delete c.missed?.[i]; this.invite(c, x, k, !needs); }          // who is in the generation before finds the key there, in "next"; but not when it is begun anew: its list is gone from the servers, and who has not read it cannot read "next" either
     this.touch(c); this.changed(); this.ensure(); for (const u of this.servers()) this.kick(u); return x;
   }
   /** The head of a conversation: a list of who is there, each with the key and the checksum of their card. The cards lie in a box of their own, which goes on as long as nobody is taken out: whoever has been could
    *  write in the old one. Then the same bytes are laid in a new one, so that nobody who stays has anything to fetch. */
-  listOf(c, x, cards, title, before, anew) {
+  listOf(c, x, cards, title, about, before, anew) {
     const l = before, now = cards.map((k) => b64u(k.iid)), go = !anew && l.length === 1 && l[0].head.members.every((i) => now.includes(i)) && J(l[0].servers) === J(x.servers) ? l[0].head.kc : null, kc = go || b64u(P.randomBytes(32)), at = {}, out = [];
     for (const [n, k] of cards.entries()) { const was = l.map((y) => y.head.cards[now[n]]).find((y) => y && bh(M.cardBlob(unb64u(y[0]), k.bytes)) === y[1]), key = was ? unb64u(was[0]) : P.randomBytes(32), blob = M.cardBlob(key, k.bytes); at[now[n]] = [b64u(key), bh(blob)]; if (!go || !was || !l[0].head.cards[now[n]]) out.push(blob); }
     x.pre = { kc, cards: at, lack: [] }; const box = this.cardBox(c, { head: { kc }, servers: x.servers }); for (const b of out) this.post(box.key, b, false, true);
-    return { box: b64u(this.cap(c, x).addr), title, kc, by: b64u(this.cardBytes), list: now.map((i) => [i, ...at[i]]) };
+    return { box: b64u(this.cap(c, x).addr), title, ...(about ? { about } : {}), kc, by: b64u(this.cardBytes), list: now.map((i) => [i, ...at[i]]) };
   }
   tops(c) { const g = this.current(c)?.g; return c.gens.filter((x) => x.head && x.g === g); }
   settleSoon() { if (!this.settleT) this.settleT = setTimeout(() => { this.settleT = 0; if (this.running) try { this.settle(); } catch (e) { this.log('settle', e.message); } }, 500 + Math.random() * 3000); }
@@ -1246,7 +1263,7 @@ export class Client {
     let want = all.filter((i) => { if (i === this.outer.iid) return true; const e = this.mem(c, i)?.v; return this.cardOf(i) && (!e || e.in) && !this.leavesNow(c, i).length; });
     if (this.homeRead()) for (const i of all) if (this.mem(c, i)?.v.in !== false && this.leavesNow(c, i).length && i !== this.outer.iid && !this.locked('mem/' + c.cid + '/' + i)) this.setMem(c, i, false);          // who has left is written down as out: a "leave" is gone from the servers after sixty days, and another device of mine may not have read it
     if (want.length > M.MOST) { const t = (i) => (i === this.outer.iid ? -1 : this.mem(c, i)?.t || 0), s = [...want].sort((a, b) => t(a) - t(b) || (a < b ? -1 : 1)), no = s.slice(M.MOST); want = want.filter((i) => !no.includes(i)); for (const i of no) this.setMem(c, i, false); this.alarm(`A group has at most ${M.MOST} members. Left out: ${no.map((i) => this.nameOf(i)).join(', ')}.`); }
-    const key = (x) => J([...x].sort()), w = key(want), title = cut(this.S.self['title/' + c.cid]?.v.v ?? this.current(c).head.title); if (l.some((g) => key(g.head.members) !== w || g.head.title !== title) || this.stray(c)) this.regen(c, want, title);
+    const key = (x) => J([...x].sort()), w = key(want), title = cut(this.S.self['title/' + c.cid]?.v.v ?? this.current(c).head.title); if (l.some((g) => key(g.head.members) !== w || g.head.title !== title || (title && (g.head.about || '') !== this.aboutOf(c))) || this.stray(c)) this.regen(c, want, title);
     const to = this.tops(c)[0], top = to.g, told = new Set(Object.values(c.msgs).filter((m) => m.kind === 'next' && m.from === c.creator && parse(m.body).keys).map((m) => m.g)); for (const x of c.gens) if (x.head && x.g < top && !told.has(x.key)) this.send(c.cid, 'next', this.nextBody(c, x, to, x.head.members.filter((i) => !want.includes(i))), x);          // also in a branch that lost: somebody may see himself as a member there
     this.nameOut(c, want);
   }
@@ -1255,6 +1272,8 @@ export class Client {
     const top = this.tops(c)[0].g, had = new Map(); for (const m of this.view(c).next) had.set(m.g, [...(had.get(m.g) || []), ...(m.outs || [])]);
     for (const x of c.gens) if (x.head && x.g < top) { const out = x.head.members.filter((i) => !want.includes(i) && !had.get(x.key)?.includes(i)); if (out.length) this.send(c.cid, 'next', J({ g: top, out, again: 1 }), x); }
   }
+  /** What my group is for: as I have written it, on any of my devices; else as the list says. A device of mine with an older version makes a list without it, and then the next of mine puts it back (settleOne). */
+  aboutOf(c) { return cutAbout(this.S.self['about/' + c.cid]?.v.v ?? this.current(c)?.head.about); }
   nextG(c) { return Math.max(...c.gens.map((x) => x.g)) + 1; }
   /** Whoever my own store says is out gets into no new generation, not for a moment, whatever list it is made from. And its number is above all that I have a key of: one whose list is gone from the servers must not
    *  stand beside it. */
@@ -1264,13 +1283,19 @@ export class Client {
     const to = this.gen({ r: unb64u(c.r), g }, members, title, anew);
     for (const x of l) this.send(c.cid, 'next', this.nextBody(c, x, to, x.head.members.filter((i) => !members.includes(i))), x); this.nameOut(c, members);
   }
-  /** base: the list the person saw when they chose; only what they changed in it is changed. */
-  async setMembers(cid, members, title, base) {
+  /** base: the list the person saw when they chose; only what they changed in it is changed. about: what the group is for, in the same new list: who comes in reads the new words, and who goes does not. */
+  async setMembers(cid, members, title, base, about) {
+    if (cutAbout(about) && !(title === undefined ? this.current(this.S.convs[cid])?.head.title : cut(title))) throw new Error('Only a group has a description');
     const c = this.S.convs[cid]; if (c.creator === this.outer.iid && members.length <= M.MOST) await this.warm(c, members, title === undefined ? this.current(c)?.head.title : cut(title)); const g = this.current(c), now = g.head.members; if (c.creator !== this.outer.iid) throw new Error('Only the one who started the group can do that');
     if (!members.includes(this.outer.iid)) throw new Error('You started this group'); base ||= now; const add = members.filter((i) => !base.includes(i)), out = base.filter((i) => !members.includes(i)), want = [...new Set([...now.filter((i) => !out.includes(i)), ...add])];
     if (want.length > M.MOST) throw new Error('At most ' + M.MOST + ' members for now');
-    if (g.g >= Number.MAX_SAFE_INTEGER || [...add, ...out].some((i) => this.locked('mem/' + cid + '/' + i)) || (title !== undefined && this.locked('title/' + cid))) throw new Error(LOCKED);          // else somebody taken out would come back by himself (settleOne)
-    for (const i of add) this.setMem(c, i, true); for (const i of out) this.setMem(c, i, false); if (title !== undefined) this.setSelf('title/' + cid, { v: (title = cut(title)) }); this.regen(c, want, title ?? g.head.title);
+    if (g.g >= Number.MAX_SAFE_INTEGER || [...add, ...out].some((i) => this.locked('mem/' + cid + '/' + i)) || (title !== undefined && this.locked('title/' + cid)) || (about !== undefined && this.locked('about/' + cid))) throw new Error(LOCKED);          // else somebody taken out would come back by himself (settleOne)
+    for (const i of add) this.setMem(c, i, true); for (const i of out) this.setMem(c, i, false); if (title !== undefined) this.setSelf('title/' + cid, { v: (title = cut(title)) }); if (about !== undefined) this.setSelf('about/' + cid, { v: cutAbout(about) }); this.regen(c, want, title ?? g.head.title);
+  }
+  /** What the group is for, by the one who started it. Empty: none. */
+  setAbout(cid, text) {
+    const c = this.S.convs[cid], g = c && this.current(c); if (!g || c.creator !== this.outer.iid) throw new Error('Only the one who started the group can do that'); if (!g.head.title) throw new Error('Only a group has a description');
+    if (g.g >= Number.MAX_SAFE_INTEGER || this.locked('about/' + cid)) throw new Error(LOCKED); const v = cutAbout(text); if (v === this.aboutOf(c)) return; this.setSelf('about/' + cid, { v }); this.regen(c, g.head.members, g.head.title);
   }
   /** newKey: I have a contact with their address and another key, and have asked them. seen: the members that were shown when I was asked: a yes does not count for somebody who has come in since. */
   accept(cid, yes, newKey = false, seen = null) {
@@ -1284,7 +1309,7 @@ export class Client {
       const g = this.current(c), a = this.S.self['accept/' + c.cid], known = c.creator === this.outer.iid || !!this.S.self['contact/' + c.creator], members = g?.head.members || [c.creator, this.outer.iid], others = members.filter((x) => x !== this.outer.iid);
       const { msgs, count } = this.view(c), title = g?.head.title || c.gens.at(-1)?.title || '';
       const rd = this.S.self['read/' + c.cid]?.v || {}, theirs = msgs.filter((m) => m.from !== this.outer.iid && !MADE.has(m.kind)), isRead = (m) => (m.late && rd.d) || m.shown <= (rd.t || 0), below = theirs.filter(isRead), late = rd.d ? this.perDay((rd.own ? theirs : count).filter(isRead), rd.f).reduce((s, [k, n]) => s + Math.min(n, Math.max(0, n + this.goneOf(c, k, rd.own) - ((rd.own || rd.d)[k] || 0))), 0) : 0, wider = this.wider(c), request = this.asksFirst(c) || wider;
-      return { cid: c.cid, creator: c.creator, title, members, others, group: members.length > 2 || !!title, ready: !!g, request, wider, twin: request && this.contacts().some((k) => k.iid !== c.creator && k.name === this.cardOf(c.creator)?.name), like: request ? this.likes(c.creator) : null, twins: this.twins(members), declined: a?.v.yes === false || this.unseen(c) || this.isAway(c, g), known, deleted: !!c.deleted, hushed: this.isHushed(c.cid), msgs, last: msgs.at(-1)?.shown || 0, out: this.out(c) || this.iLeft(c), left: this.iLeft(c), leaving: members.filter((i) => i !== this.outer.iid && i !== c.creator && this.hasLeft(c, i)), theirs: theirs.length, unread: theirs.length - below.length + late, asked: this.away(c), unlisted: c.creator === this.outer.iid && c.gens.length > 1 && this.notOut(g) ? (this.now() - g.at > 2000 ? 'yes' : 'soon') : '', behind: !!g && (c.gens.some((x) => !x.head && x.g > g.g && this.now() - (x.at || 0) > 60_000) || this.view(c).next.some((m) => m.to > g.g && !m.outs?.includes(this.outer.iid) && this.now() - m.t > 60_000)),
+      return { cid: c.cid, creator: c.creator, title, about: (title && g?.head.about) || '', members, others, group: members.length > 2 || !!title, ready: !!g, request, wider, twin: request && this.contacts().some((k) => k.iid !== c.creator && k.name === this.cardOf(c.creator)?.name), like: request ? this.likes(c.creator) : null, twins: this.twins(members), declined: a?.v.yes === false || this.unseen(c) || this.isAway(c, g), known, deleted: !!c.deleted, hushed: this.isHushed(c.cid), msgs, last: msgs.at(-1)?.shown || 0, out: this.out(c) || this.iLeft(c), left: this.iLeft(c), leaving: members.filter((i) => i !== this.outer.iid && i !== c.creator && this.hasLeft(c, i)), theirs: theirs.length, unread: theirs.length - below.length + late, asked: this.away(c), unlisted: c.creator === this.outer.iid && c.gens.length > 1 && this.notOut(g) ? (this.now() - g.at > 2000 ? 'yes' : 'soon') : '', behind: !!g && (c.gens.some((x) => !x.head && x.g > g.g && this.now() - (x.at || 0) > 60_000) || this.view(c).next.some((m) => m.to > g.g && !m.outs?.includes(this.outer.iid) && this.now() - m.t > 60_000)),
         lost: this.missing(c.cid).map(([, by]) => by) };
     }).filter((c) => !c.declined).sort((a, b) => b.last - a.last);
   }

@@ -232,7 +232,7 @@ There is no log that the public can check, so a directory that lies to one perso
 ## 9. Conversations
 
 ### 9.1 The secret and the generations
-The creator draws r (16 bytes) and G (32 bytes). Conversation id: cid = H("cid", creator's iid, r), so nobody else can claim to be the creator. A conversation has **generations** g = 1, 2, 3 …, each with a new random G. A new one is made when members or title change, and when no server that answers has the head any longer (9.8). Only the creator can make one. A group has at most 100 members. The servers of a generation are the creator's home servers when it is made, so members connect to servers that the creator has chosen: for a creator who is already a contact, without being asked.
+The creator draws r (16 bytes) and G (32 bytes). Conversation id: cid = H("cid", creator's iid, r), so nobody else can claim to be the creator. A conversation has **generations** g = 1, 2, 3 …, each with a new random G. A new one is made when members, title or description change, and when no server that answers has the head any longer (9.8). Only the creator can make one. A group has at most 100 members. The servers of a generation are the creator's home servers when it is made, so members connect to servers that the creator has chosen: for a creator who is already a contact, without being asked.
 
 From G, with i = lp(cid, u64 g):
 
@@ -256,7 +256,7 @@ ticket = EncTo(recipient's KEM key, "ticket", lp(body, Sign(creator's IK, "ticke
 
 The **ticket** is the encrypted invitation. It goes to the inbox of the recipient at each of *their* home servers. Whoever comes into a group gets one, and whoever could not be reached with an earlier one. Those who stay find the key of the next generation in the box of the old one (9.7). When somebody is taken out, those who stay and have a home server that is not one of the group's get a ticket as well: the group's servers could keep the "next" from them, and their own server is then the one that tells. Such a ticket is sent with `quiet`, so that no phone rings for it. A sender who got no answer lays the ticket again, so the same one can come twice, also after it was taken away: the reader's app knows a generation that it has. Anybody may put something in an inbox: at most 64 kB each and 500 in all, and those older than 400 days go when the next one comes. The recipient checks: decrypts, own iid, card, cid = H("cid", card's iid, r), signature. A title over 200 characters is refused. Nothing is read from the conversation's servers before the recipient has accepted, or already has the creator as a contact.
 
-**Requests.** What comes from somebody who is no contact is a request, and waits for a yes. Only a chat of two can ask: an invitation to a group from a stranger is not shown, and waits in the inbox until the creator is a contact (the newest five from one person). What tells them apart before the yes is the title. If the list then has more than two members, the app asks once more, and writes nothing there before. This holds until a text of mine lies at a server. One that was refused, or that still waits on the device, does not count: it does not leave before the question is answered (and if it was written to one person and there are more, not at all, see 9.8). A second yes before the list has come does not take the question away. A yes counts for the members that were shown: if somebody else has come in since, the app asks again. At most 5 requests from one person and 50 in all are open. Until one is answered the app takes in at most three generations of it. The others wait in the inbox, the newest 17 of each conversation, 200 in all from strangers and 200 from those the app knows. Above that the oldest of the conversation with the most is taken away; among equals, of one by chance. The user is told when strangers' invitations go. After a no they are taken away, and no more are read. Whoever has been declined 3 times is not heard again. A contact who has begun 20 chats in ten days that are not answered must ask too. The owner can turn requests off, and can block a person: both are settings in the self store, and no server and nobody else is told.
+**Requests.** What comes from somebody who is no contact is a request, and waits for a yes. Only a chat of two can ask: an invitation to a group from a stranger is not shown, and waits in the inbox until the creator is a contact (the newest five from one person). What tells them apart before the yes is the title. If the list then has more than two members, the app asks once more, and writes nothing there before. This holds until a text of mine lies at a server. One that was refused, or that still waits on the device, does not count: it does not leave before the question is answered (and if it was written to one person and there are more, not at all, see 9.8). A second yes before the list has come does not take the question away. A yes counts for the members that were shown: if somebody else has come in since, the app asks again. At most 5 requests from one person and 50 in all are open. Until one is answered the app takes in at most three generations of it. The others wait in the inbox, the newest 17 of each conversation, 200 in all from strangers and 200 from those the app knows. Above that the oldest of the conversation with the most is taken away; among equals, of one by chance. The user is told when strangers' invitations go. Answers to a question of another device of mine wait there too (9.10). After a no they are taken away, and no more are read. Whoever has been declined 3 times is not heard again. A contact who has begun 20 chats in ten days that are not answered must ask too. The owner can turn requests off, and can block a person: both are settings in the self store, and no server and nobody else is told.
 
 ### 9.4 Message
 ```
@@ -366,6 +366,7 @@ The creator's card, whole, is the data of the head. Its body is JSON:
 |---|---|
 | box | the address of this box |
 | title | at most 200 characters; empty in a chat of two |
+| about | what the group is for, in the creator's words. It may be missing. A writer puts one line of at most 200 characters there and leaves the field out when there is none; a reader makes one line of it too, cuts what is longer, and takes what is no text as none. An app that read the list when it did not know this field reads the same list once more when it does |
 | kc | 32 random bytes: the key to the box of the cards |
 | list | for each member, the creator too: [iid, k, h] |
 
@@ -392,6 +393,8 @@ answer   = EncTo(member's KEM key, "answer", lp(body, Sign(creator's IK, "answer
 ```
 
 Both go to the inbox, as a ticket does. q is 16 random bytes, the same until it is answered, but for 25 days at most. The app reads its home servers first, for the answer or a new list may lie there; one that never comes to an end has twenty seconds, and then it asks all the same. The app asks at most once a day, and once more on a day when an answer has come that did not help. Somebody who is out of the group asks only if they hold the key of a newer list that they cannot read (they have been added again, and the list has changed since), and then once in 25 days for each list that they were taken out of. The creator's app answers when it has read its own store since it last had no network, and has the list of the newest generation that it knows of, and every other list with the same number (two devices of the creator can each have made one; then it is enough to be in one of them): only a member, and at most five times a day; of the questions that wait there at once, only the three that came last. A question from somebody who is out by that list, but was in the group once, is kept for a day without an answer, since another device of the creator's may have taken them in again and not have told yet. To anybody else it says nothing, not even whether there is such a group. An old ticket is no answer, because q is signed with it, so no server can play one. An answer counts from the day its question was made and not from the day it is read, since it can have lain in the inbox for months.
+
+**Two devices of one person** read the same inbox, and each may have asked with a q of its own. So an answer signed by the creator, to a q that is not this device's, is not taken away: it stays in the inbox for the device that asked, the newest four of each conversation. That is so only in a conversation that is open for the reader: they have said yes to it, or the creator is a contact (9.3). After a no the answers are taken away like the rest. An app that takes every answer away leaves the other device unable to write.
 
 ### 9.11 Files
 A file of at most 20,480 bytes lies in the message itself, as its data. A larger one, at most 25 MB (26,214,400 bytes), lies in pieces of 256 kB (262,144 bytes) in a box of its own. It has a random key of 32 bytes. The box is rcap = kdf(key, "file read"), wsk = kdf(key, "file write"). Piece i of n lies at position i:
@@ -445,7 +448,7 @@ For each key k one entry counts: normally the one with the highest (t, hash; the
 | accept/CID, ask/CID, asks, block/IID | my answer to a conversation: `yes`, true or false, and in a yes `one`, true: they asked as one person, and nothing of mine lies there yet (in a no the same is called `was`, for 0.10 writes a yes over a no with `one`); one that must ask though a contact began it; are requests heard at all; a person whom I have blocked |
 | hush/CID | `yes`: true when this conversation is not to ring on any of my devices: its boxes are left out of `pushon` (13). Version 0.10 does not know it: a device with that version puts them in again when it renews what rings another of my devices, until that one is opened. So it holds when all my devices are updated |
 | away/CID | `g`: a conversation that I am out of is not to be in my list. The number is that of the generation that I had then. If I am taken in again, it is in the list again |
-| mem/CID/IID, title/CID | who is in a group of mine (9.7); its title |
+| mem/CID/IID, title/CID, about/CID | who is in a group of mine (9.7); its title; what it is for. An older version does not know the last one and makes a list without it; the next device of mine that knows it makes a new list with it |
 | read/CID | how far I have read: `t`, the time; `d`, how many of theirs I had then for each day of the writers' clocks ("old": before the day `f`). Counted are texts, files, somebody who leaves, and each change of the members or the name. `own`: the same without those changes, which are never unread; it counts where it is there, and `d` is for version 0.10, which knows only that |
 | check/RUN | a comparison with 4 digits that is going on (11) |
 | awake | when one of my devices has read which conversations to their end (9.10) |
@@ -1562,7 +1565,7 @@ Bodies of messages, in JSON, and data; what is bytes in the JSON is base64url:
 | Kind | Body | Data |
 |---|---|---|
 | text | no JSON: the text itself, 1 to 20,000 UTF-16 units | |
-| head | {box, title, kc, list: [[iid, k, h], …]} (9.9); at most 100 members, none twice | the creator's card |
+| head | {box, title, about, kc, list: [[iid, k, h], …]} (9.9); at most 100 members, none twice | the creator's card |
 | next | {g, out: [iid]}, or {g, out, again: 1} | lp(key for one who stays, …), at most 100; none with again |
 | leave | not looked at, and not kept | |
 | file, small | {name, type, size}. Name at most 120 UTF-16 units, type 80; size is the length of data | the content. A writer puts at most 20,480 bytes here, a reader takes 30,000 |
@@ -1604,6 +1607,8 @@ Bodies of messages, in JSON, and data; what is bytes in the JSON is base64url:
 | Open requests from people I do not know | 5 from one, 50 in all; not heard again after 3 declined; 3 generations of each until it is answered |
 | Members of a group | 100 |
 | Title | 200 characters |
+| What a group is for | 200 characters, on one line |
+| Answers that wait in the inbox for another device of mine (9.10) | the newest 4 of each conversation |
 | Card | 12,000 bytes |
 | Blob | 40 to 300,000 bytes; 200 in one request |
 | File | 25 MB |
