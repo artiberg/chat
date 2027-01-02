@@ -1,0 +1,10 @@
+// The small file beside the page (src/sw.js), what it shows when it is rung: run in a room of its own, with a browser's words put in. node test_sw.mjs
+import { runInNewContext } from 'node:vm'; import { inflateSync } from 'node:zlib'; import { FILES } from '../src/files.mjs'; import { tester } from './world.mjs';
+const T = tester(), code = FILES['/sw.js'][1].toString();
+const ring = async (userAgent) => { const on = {}, shown = []; let p; runInNewContext(code, { navigator: { userAgent }, addEventListener: (k, f) => { on[k] = f; }, registration: { showNotification: async (...a) => { shown.push(a); } }, caches: { open: async () => ({ match: async () => undefined }) }, setTimeout, Promise, URL, Uint8Array, atob, fetch: async () => {} }); on.push({ waitUntil: (x) => { p = x; } }); await p; return shown; };
+const phone = await ring('Mozilla/5.0 (Linux; Android 16; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Mobile Safari/537.36'), desk = await ring('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36');
+T.ok(phone.length === 1 && desk.length === 1 && phone[0][1].body === 'Something new', 'one notification, and no more is said'); T.ok(desk[0][1].icon === '/icon-192.png', 'a computer gets our icon');
+const u = phone[0][1].icon; T.ok(/^data:image\/png;base64,/.test(u), 'an Android phone shows the icon of the app by itself: it gets a picture of its own, for without one Chrome draws a letter');
+const b = Buffer.from(u.split(',')[1], 'base64'), part = (t) => { const i = b.indexOf(t); return b.subarray(i + 4, i + 4 + b.readUInt32BE(i - 4)); }, w = part('IHDR').readUInt32BE(0), h = part('IHDR').readUInt32BE(4), px = inflateSync(part('IDAT'));
+T.ok(w === 96 && h === 96 && part('IHDR')[9] === 3 && part('tRNS').equals(Buffer.from([0])) && px.length === h * (1 + w / 8) && px.every((x) => x === 0), `and there is nothing in it: ${w} x ${h}, each point the one that is seen through`); T.ok(phone[0][1].badge === '/icon-96.png', 'the mark in the status line is as before');
+T.end(); process.exit(process.exitCode || 0);

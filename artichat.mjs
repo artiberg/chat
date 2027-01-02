@@ -2,7 +2,7 @@
 // artichat: Arti Berg Chat without a browser, for programs and artificial persons. Same core as the page (src/client.mjs). `artichat help` tells the rest.
 import { saysPlace } from './src/place.mjs'; import { Client } from './src/client.mjs';
 import * as M from './src/proto.mjs';
-import { cleanName, cleanQuote } from './src/names.mjs'; import { refusal } from './src/says.mjs'; import { ask as send, limits } from './src/wire.mjs'; import { edge } from './src/edge.mjs'; import { Api, toJson, fromJson } from './src/api.mjs'; import { frames } from './src/frames.mjs'; import { connect as local, socketOf } from './src/local.mjs'; import { StringDecoder } from 'node:string_decoder';
+import { cleanName, cleanQuote } from './src/names.mjs'; import { refusal } from './src/says.mjs'; import { ask as send, limits } from './src/wire.mjs'; import { edge } from './src/edge.mjs'; import { Api, toJson, fromJson } from './src/api.mjs'; import { speakH1 } from './src/h1.mjs'; import { frames } from './src/frames.mjs'; import { connect as local, socketOf } from './src/local.mjs'; import { StringDecoder } from 'node:string_decoder';
 import { mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, openSync, writeSync, fsyncSync, closeSync, existsSync, readdirSync, statSync, lstatSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, basename, resolve } from 'node:path';
@@ -54,7 +54,7 @@ const cfg = existsSync(join(dir, 'config.json')) ? JSON.parse(readFileSync(join(
 // (writeFileSync: writeSync may write a part, when the disk is full, and says so with a number and no error)
 const put = (name, data) => { const p = join(dir, name), t = p + '.new', fd = openSync(t, 'w', 0o600); try { writeFileSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); } renameSync(t, p); };
 const file = (k) => k.replace('/', '-'), store = { get: async (k) => { try { const b = readFileSync(join(dir, file(k))); return k === 'outer' ? b.toString('utf8') : new Uint8Array(b); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }, set: async (k, v) => put(k, v), many: async (l) => { for (const [k, v] of l) put(file(k), v); }, keys: async (p) => readdirSync(dir).filter((n) => n.startsWith(file(p)) && !n.endsWith('.new')).map((n) => p + n.slice(p.length)), clear: async () => { for (const n of readdirSync(dir)) if (['outer', 'inner', 'shown.json', 'numbers.json', 'events.json', 'programs.json', 'once.json'].includes(n) || n.startsWith('c-')) rmSync(join(dir, n), { force: true }); } };      // many: conversations first, then what names them
-const call = edge(send, cfg.cards);
+speakH1(); const call = edge(send, cfg.cards);
 async function net(url, op, body, { signal } = {}) {
   try { return await call(url, op, body, { signal, limits: limits(op, body) }); } catch (e) { if (!e.more) throw e; const [code, text] = refusal(op, e.code); throw Object.assign(new Error(text), { code, proof: e.proof, left: e.left, word: e.word, pk: e.pk }); }
 }

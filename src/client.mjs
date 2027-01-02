@@ -3,7 +3,7 @@ import { nameKey, labelOf } from './names.mjs'; import { encode } from './binson
 import * as P from './prims.mjs';
 import * as M from './proto.mjs';
 import * as C from './cpace.mjs';
-import { callNow, callsOf, callOk, RINGS } from './calls.mjs';
+import { callNow, callsOf, callOk, notTaken, RINGS } from './calls.mjs';
 import { p256 } from '@noble/curves/nist.js';
 const { b64u, unb64u, H, lp, kdf, eq, hex, u64 } = P;
 const te = (s) => new TextEncoder().encode(s), J = JSON.stringify, parse = (s) => { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -611,14 +611,14 @@ export class Client {
   waiting(c) { return c.gens.some((g) => this.notOut(g)) || this.S.tickets.some((t) => t.cid === c.cid); }
   /** While something waits: for how long a server has answered, with the app open. Time counts when an answer comes that ends it, three seconds at most for each: a line that hangs in a tunnel is "up" for as long as nobody has given it up. So the servers are asked every two seconds then. It is noted with the group (heldMs), and for questions with me (askMs), as long as something waits there; a new list begins from nothing (regen), for something else can be stuck there for long. Not by a clock. */
   count() {
-    if (this.countT || !this.running) return; this.upMs = 0; this.quietMs = new Map(); this.spokeNow = new Set(); this.countAt = performance.now(); this.brisk = true; this.countT = setInterval(() => { if (this.running) this.counted(); }, 1000); this.countT.unref?.(); for (const u of this.servers()) this.kick(u);
+    if (this.countT || !this.running) return; this.upMs = 0; this.quietMs = new Map(); this.spokeNow = new Set(); this.gaveAt = new Map(); this.countFrom = this.countAt = performance.now(); this.brisk = true; this.countT = setInterval(() => { if (this.running) this.counted(); }, 1000); this.countT.unref?.(); for (const u of this.servers()) this.kick(u);
   }
   counted(last) {          // also when the app closes: many short visits are time too. No step is longer than a second, for the machine can have slept
     const step = Math.min(1000, performance.now() - this.countAt), up = (l) => l.some((u) => this.status.get(u) === 'up' && this.gotAt?.has(u)), got = new Map(); for (const u of this.status.keys()) { const s = up([u]) ? (this.quietMs.get(u) || 0) + step : 0; if (s && this.spokeNow.has(u)) { got.set(u, Math.min(3000, s)); this.quietMs.set(u, 0); } else this.quietMs.set(u, s); } this.spokeNow.clear();
-    const more = (l) => Math.max(0, ...l.map((u) => got.get(u) || 0)), kick = () => { if (!last) for (const u of this.servers()) this.kick(u); }, asked = !!this.S.asked?.length, over = (a, b) => [ENOUGH, ENOUGH + 5000].some((x) => a < x && b >= x); this.countAt = performance.now();
-    const had = this.upMs; this.upMs = up(this.servers()) ? had + more(this.servers()) : 0; if (had < 5000 && this.upMs >= 5000) kick(); let n = asked ? 1 : 0;
-    if (!asked) delete this.S.askMs; else if (!(this.S.askMs >= ENOUGH + 5000) && up(this.outer.servers)) { const was = this.S.askMs || 0; this.S.askMs = was + more(this.outer.servers); this.later(); if (over(was, this.S.askMs)) { kick(); if (!last) this.answer(); } }
-    for (const c of Object.values(this.S.convs)) if (c.creator === this.outer.iid) { if (!this.waiting(c)) { delete c.heldMs; continue; } n++; if (!(c.heldMs >= ENOUGH + 5000) && up([...this.outer.servers, ...(this.current(c)?.servers || [])])) { const was = c.heldMs || 0; c.heldMs = was + more([...this.outer.servers, ...(this.current(c)?.servers || [])]); this.later(c.cid); if (over(was, c.heldMs)) kick(); } }
+    const more = (k, l) => { const v = Math.max(0, ...l.map((u) => got.get(u) || 0)); if (!v) return 0; const t = performance.now(), r = Math.min(v, t - (this.gaveAt.get(k) ?? this.countFrom)); this.gaveAt.set(k, t); return r; }, kick = () => { if (!last) for (const u of this.servers()) this.kick(u); }, asked = !!this.S.asked?.length, over = (a, b) => [ENOUGH, ENOUGH + 5000].some((x) => a < x && b >= x); this.countAt = performance.now();
+    const had = this.upMs; this.upMs = up(this.servers()) ? had + more('up', this.servers()) : 0; if (had < 5000 && this.upMs >= 5000) kick(); let n = asked ? 1 : 0;
+    if (!asked) delete this.S.askMs; else if (!(this.S.askMs >= ENOUGH + 5000) && up(this.outer.servers)) { const was = this.S.askMs || 0; this.S.askMs = was + more('ask', this.outer.servers); this.later(); if (over(was, this.S.askMs)) { kick(); if (!last) this.answer(); } }
+    for (const c of Object.values(this.S.convs)) if (c.creator === this.outer.iid) { if (!this.waiting(c)) { delete c.heldMs; continue; } n++; if (!(c.heldMs >= ENOUGH + 5000) && up([...this.outer.servers, ...(this.current(c)?.servers || [])])) { const was = c.heldMs || 0; c.heldMs = was + more(c.cid, [...this.outer.servers, ...(this.current(c)?.servers || [])]); this.later(c.cid); if (over(was, c.heldMs)) kick(); } }
     this.brisk = (asked && !(this.S.askMs >= ENOUGH + 5000)) || Object.values(this.S.convs).some((c) => c.creator === this.outer.iid && !((c.heldMs || 0) >= ENOUGH + 5000) && this.waiting(c));          // an invitation to a server that is gone waits for days: nobody is asked every two seconds for that
     if (!n) { clearInterval(this.countT); this.countT = 0; }
   }
@@ -919,12 +919,14 @@ export class Client {
   restart() { this.stop(); setTimeout(() => { if (!this.gone && this.me) this.start(); }, 0); }
   ensure(force) { if (!this.running) return; if (this.ringers().length) { clearTimeout(this.pushT); this.pushT = setTimeout(() => { if (this.running) this.pushAll(); }, 300); } for (const u of this.servers()) if (!this.loops.has(u)) this.loops.set(u, [this.reader(u, this.run), this.writer(u, this.run)]); for (const [u, a] of this.aborts) if (force || this.polled.get(u) !== this.boxKeys(u)) a.abort(); }
   boxKeys(url) { return this.boxes(url).map((x) => x[0]).join(); }
+  /** A round that has sent nothing although something is said to be left is followed by a rest that grows, to two seconds: else one mistake about what is left takes the whole program, for no timer and no signal gets through between rounds that never wait. */
   async writer(url, run) {
-    let wait = 500;
+    let wait = 500, idle = 0;
     while (this.running && this.run === run) {
-      let failed = false; this.missed?.delete(url); try { await this.flush(url); wait = 500; this.failed.delete(url); } catch (e) { if (this.lost) return; failed = true; this.failed.add(url); this.log('write', url, e.code || '', e.message); }
+      let failed = false, more = false; this.missed?.delete(url); try { idle = await this.flush(url) ? 0 : idle + 1; wait = 500; this.failed.delete(url); } catch (e) { if (this.lost) return; failed = true; this.failed.add(url); this.log('write', url, e.code || '', e.message); }
       if (!this.running || this.run !== run) return;          // started anew while this one was out: the bell is the next one's
-      await new Promise((ok) => { const t = setTimeout(done, failed ? wait : 30_000), me = this; function done() { clearTimeout(t); if (me.kicks.get(url) === done) me.kicks.delete(url); me.naps.delete(done); ok(); } if (failed) this.naps.add(done); else { this.kicks.set(url, done); if (this.todo(url) || this.missed?.has(url)) done(); } });
+      more = !failed && (this.todo(url) || !!this.missed?.has(url)); if (!more) idle = 0;
+      await new Promise((ok) => { const t = setTimeout(done, failed ? wait : more ? Math.min(20 * 2 ** (idle - 3), 2000) : 30_000), me = this; function done() { clearTimeout(t); if (me.kicks.get(url) === done) me.kicks.delete(url); me.naps.delete(done); ok(); } if (failed) this.naps.add(done); else { this.kicks.set(url, done); if (more && idle < 3) done(); } });
       if (failed) wait = Math.min(wait * 2, 15_000);
     }
   }
@@ -1189,7 +1191,7 @@ export class Client {
     // By the order at the servers: what I had seen lay at one of them before my "leave". Or by the time that is shown, but not for what my "leave" builds on: a clock may be wrong.
     const first = new Map(); for (const m of l) { if (m.kind === 'next' && m.from === c.creator) v.next.push({ g: m.g, t: m.t, to: parse(m.body).g, outs: parse(m.body).out }); if (m.kind === 'leave') { v.left.push(m); const k = m.from + m.g, was = first.get(k); if (!was || (m.shown ?? m.t) < (was.shown ?? was.t) || ((m.shown ?? m.t) === (was.shown ?? was.t) && m.mid < was.mid)) first.set(k, m); } } v.byes = [...first.values()];          // one from each person in each list: a thousand say no more than one
     const mine = v.left.some((m) => m.from === this.outer.iid), byes = new Map(), bye = (key) => { if (!byes.has(key)) byes.set(key, mine && at.has(key) ? this.leftAt(c, v, this.outer.iid, at.get(key).g) : []); return byes.get(key); }, knew = mine ? this.builtOn(c, v.left.filter((m) => m.from === this.outer.iid)) : new Set(), after = (m) => mine && (said(m) || m.kind === 'leave') && m.from !== this.outer.iid && bye(m.g).length > 0 && ((!knew.has(m.mid) && bye(m.g).some((y) => (m.shown ?? m.t) > (y.shown ?? y.t))) || this.cameAfter(at.get(m.g), m, 'late')); v.hid = new Set();
-    for (const m of l) { if (after(m)) { v.hid.add(m.mid); continue; } if (m.kind === 'check1' || m.kind === 'check2') v.checks.push(m); if (m.kind === 'call') v.calls.push({ from: m.from, t: m.t, mid: m.mid, body: parse(m.body) }); if (!['text', 'file', 'leave', 'next'].includes(m.kind) || (m.kind === 'leave' && first.get(m.from + m.g) !== m)) continue;
+    for (const m of l) { if (after(m)) { v.hid.add(m.mid); continue; } if (m.kind === 'check1' || m.kind === 'check2') v.checks.push(m); if (m.kind === 'call') v.calls.push({ from: m.from, t: m.t, shown: m.shown, mid: m.mid, body: parse(m.body) }); if (!['text', 'file', 'leave', 'next'].includes(m.kind) || (m.kind === 'leave' && first.get(m.from + m.g) !== m)) continue;
       if (m.kind === 'next' && parse(m.body).again) continue;          // said once more in an older generation, only for the order there
       if (m.from !== this.outer.iid && !(m.kind === 'next' && this.same(c, at.get(m.g), parse(m.body), true))) v.count.push(m);
       if (m.kind === 'next' && this.same(c, at.get(m.g), parse(m.body))) continue;          // begun anew with the same people (renew): no news to anybody. A new name has a line of its own
@@ -1352,12 +1354,15 @@ export class Client {
   callSay(cid, b) { if (!callOk(b)) throw new Error('This browser gave nothing that a call can be made of'); this.send(cid, 'call', J(b)); }
   callAnswer(cid, id, w) { const k = this.callIn(cid); if (k?.id !== id || k.mine || k.on) throw new Error('The call is over'); this.callSay(cid, { id, is: 'answer', w }); }
   /** No to one that rings, or the end of one that is on; also of one that does not count, because both have called: else it would ring when the other one is over. One that is over needs no word more. */
-  callEnd(cid, id, lost = false) { const c = this.S?.convs[cid], k = c && this.view(c).calls.get(id); if (!k || k.over) return false; this.callSay(cid, { id, is: lost && k.answer ? 'lost' : k.answer || k.by === this.outer.iid ? 'end' : 'no' }); return true; }
+  callEnd(cid, id, lost = false) { const c = this.S?.convs[cid], k = c && this.view(c).calls.get(id); if (!k || k.over) return false; const mine = k.by === this.outer.iid, is = lost && k.answer ? 'lost' : k.answer || mine ? 'end' : 'no'; this.callSay(cid, { id, is, ...(mine && is === 'end' ? { on: !!k.answer } : {}) }); return true; }
   /** How a call has ended: no, end, lost (the line broke); or null. */
   callOver(cid, id) { const c = this.S?.convs[cid]; return (c && this.view(c).calls.get(id)?.over?.is) || null; }
   /** The one who was asked goes out before the line has opened. If another device of mine has answered too, it may be that one which talks: then without a word. sent: this device has answered. */
   callDrop(cid, id, sent = true) { const c = this.S?.convs[cid], k = c && this.view(c).calls.get(id); return !!k && k.answers <= Number(sent) && this.callEnd(cid, id); }
   /** The numbers of all calls here that I know of, over or not. */
+  /** The calls here that nobody took: see calls.mjs. In a group nobody calls. */
+  callsMissed(cid) { const c = this.S?.convs[cid], h = c && this.current(c)?.head, m = h?.members; if (m?.length !== 2 || h.title) return [];
+    const v = this.view(c), now = this.callClock(); if (!(now >= v.missed?.from && now < v.missed.to)) v.missed = { from: now, to: Math.min(...v.open.map((k) => k.offer.till).filter((t) => t > now)), l: notTaken(new Map([...v.calls].filter(([, k]) => m.includes(k.by))), now) }; return v.missed.l; }          // kept until a message comes or one has rung out: the page asks some times each time it is drawn
   callIds(cid) { const c = this.S?.convs[cid]; return c ? [...this.view(c).calls.keys()] : []; }
   /** Has this conversation been read since this device last had no network? Before that I do not know what my other devices have done. */
   callFresh(cid) { const c = this.S?.convs[cid], g = c && this.current(c); return !!g && this.homeSeen() && this.allRead(g); }
@@ -1449,7 +1454,7 @@ export class Client {
     const f = JSON.parse(m.body); if (f.data !== undefined) return unb64u(f.data); const g = this.S.convs[cid].gens.find((x) => x.key === m.g), key = unb64u(f.key), cap = M.fileCaps(key), n = Math.ceil(f.size / M.CHUNK); let err; if (!(f.size > 0 && f.size <= M.MAX_FILE)) throw new Error('bad size');
     // It goes on where it was: at the other server (piece i is the same there, and one that is not opened by the key is refused), around again as long as it gets further, and when it is asked for once more: one that was broken off is kept for ten minutes.
     const x = this.half?.mid === m.mid ? this.half : { mid: m.mid, out: new Uint8Array(f.size), at: 0, i: 0 }, { out } = x; if (this.half === x) this.half = null;          // (taken out: two at once would write in it)
-    for (let was = -1; was < x.i;) { was = x.i; for (const url of [f.at, ...g.servers.filter((u) => u !== f.at)].filter((u) => g.servers.includes(u))) try {
+    for (let was = -1; was < x.i;) { was = x.i; for (const url of [f.at, ...g.servers.filter((u) => u !== f.at)].filter((u) => g.servers.includes(u)).sort((a, b) => (this.status.get(a) === 'down') - (this.status.get(b) === 'down'))) try {
       while (x.i < n) { const { news } = await this.insist(() => this.net(url, 'poll', { wait: 0, boxes: [{ ...this.rd(cap), from: x.i }] })); if (!news.length || !news[0].blobs.length) throw this.today() - Math.floor(m.t / DAY) >= M.LIVES - 1 ? new Error('This file has been deleted. Files are kept for ten days.') : new Error('the file is not (whole) on ' + url); for (const s of news[0].blobs) { if (x.i >= n) break; const p = M.decryptChunk(key, x.i, n, unb64u(s)); if (x.at + p.length > f.size) throw new Error('the file is damaged'); out.set(p, x.at); x.at += p.length; x.i++; progress(x.i / n); } }
       if (x.at !== f.size || b64u(H('file', out)) !== f.sum) { x.at = x.i = 0; throw new Error('the file is damaged'); } return out;          // from the start at the next one
     } catch (e) { err = e; } }

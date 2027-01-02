@@ -21,7 +21,7 @@ await T.test('two people', async () => {
   T.ok(P.eq(await b.fetchFile(cid, fs[0]), small) && P.eq(await b.fetchFile(cid, fs[1]), big), 'a small and a large file come whole');
   await a.sendFile(cid, 'tom.txt', '', new Uint8Array(0)); const none = await until(() => b.list()[0].msgs.find((m) => m.kind === 'file' && JSON.parse(m.body).name === 'tom.txt'), 'the empty file'); T.ok((await b.fetchFile(cid, none)).length === 0, 'an empty file comes, empty');
   const at = JSON.parse(fs[1].body).at; await until(async () => { const cap = M.fileCaps(P.unb64u(JSON.parse(fs[1].body).key)), o = S.find((u) => u !== at); return (await w.net(o, 'poll', { wait: 0, boxes: [{ rcap: P.b64u(cap.rcap), wpk: P.b64u(cap.wpk), from: 0 }] })).news[0]?.end === 3; }, 'the copy'); w.down.add(at);
-  T.ok(P.eq(await b.fetchFile(cid, fs[1]), big), 'the large file comes from the other server when the first is down'); w.stop();
+  T.ok(P.eq(await b.fetchFile(cid, fs[1]), big), 'the large file comes from the other server when the first is down'); { const l = [], net = b.net; b.net = function (u, op, x, o) { if (op === 'poll' && x.wait === 0) l.push(u); return net.call(this, u, op, x, o); }; b.status.set(at, 'down'); T.ok(P.eq(await b.fetchFile(cid, fs[1]), big) && l.length > 0 && !l.includes(at), 'and one that is known to be down is not asked first: a chat with many pictures would lose that time for each'); b.net = net; } w.stop();
 });
 
 await T.test('broken off while the identity is made', async () => {

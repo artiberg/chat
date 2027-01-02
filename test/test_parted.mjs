@@ -1,7 +1,7 @@
 // Two devices of the creator, each cut off from another server, change a group: a member's app that has read both lists writes nothing while the one that counts has somebody in it whom the other has out; and is never held without cause.
 import { World, until, sleep, tester, texts } from './world.mjs'; const [A, B] = [6, 7].map((i) => 'http://127.0.0.1:809' + i), T = tester(), HELD = /Somebody has come or gone/;
 async function group(names = ['anna', 'bob', 'eve', 'dan']) {
-  const w = new World(); w.add(A); w.add(B); const cut = new Map(), mk = (o = {}) => { const c = w.client({ poll: 200, tendMs: 1e9, ...o, net: async (u, ...x) => { if (cut.get(c)?.includes(u)) { await sleep(5); throw Object.assign(new Error('no answer from ' + u), { code: 'net' }); } return w.net(u, ...x); } }); return c; };
+  const w = new World(); w.add(A); w.add(B); const cut = new Map(), mk = (o = {}) => { const c = w.client({ poll: 200, tendMs: 1e9, ...o, net: async (u, ...x) => { const lost = () => { if (cut.get(c)?.includes(u)) throw Object.assign(new Error('no answer from ' + u), { code: 'net' }); }; if (cut.get(c)?.includes(u)) await sleep(5); lost(); const r = await w.net(u, ...x); lost(); return r; } }); return c; };          // an answer that is on its way when the line is cut is lost too: on a slow machine it would else bring what this device is not to know
   const l = []; for (const n of names) { const c = mk(); await c.create({ name: n + '@ex.se', display: n, servers: [A, B], label: 'L' }); l.push(c); } w.know(...l);
   const [a, b, e, d] = l, id = (c) => c.outer.iid, cid = a.newConv([id(b), id(e)], 'Team'), yes = async (c) => { await until(() => c.list().length, 'asked'); await c.accept(cid, true); await until(() => c.list()[0].ready, 'ready'); }; await yes(b); await yes(e);
   const paper = await a.makePaper(), t = mk(); await t.usePaper(paper, { label: 'Tablet' }); await until(() => t.list()[0]?.ready, 'the tablet'); await sleep(1500);
@@ -30,7 +30,8 @@ const CASES = {
     await g.change(t, [], [], 'Four'); await until(() => g.cur(b).head.title === 'Four' && g.cur(d).head.title === 'Four', 'the other device goes on from there'); await sleep(1500); clearInterval(look); T.ok(!seen.length && g.free() && !s.wrong, `never held for this (${seen.length}); Bob wrote ${s.n}`); b.send(g.cid, 'text', 'at last'); await until(() => texts(g.e, g.cid).includes('at last') && texts(d, g.cid).includes('at last'), 'both read', 10000); T.ok(true, 'and Eve and Dan read what is written'); g.end();
   },
   async 'a middle list that is gone, and somebody who was away: not held for what cannot be seen'() {
-    const g = await group(), { a, b } = g; await g.change(a, [], [g.e]); await sleep(500); await g.change(a, [g.e], []); await until(() => g.cur(b).g >= 3 && g.inn(b, g.e), 'read'); const c = b.S.convs[g.cid], k = c.gens.find((x) => x.g === 2).key; T.ok(!b.parted(c), 'not held');
+    const g = await group(), { a, b } = g; g.t.stop();          // as below: on a slow machine the other device would make a list too
+    await g.change(a, [], [g.e]); await sleep(500); await g.change(a, [g.e], []); await until(() => g.cur(b).g >= 3 && g.inn(b, g.e), 'read'); const c = b.S.convs[g.cid], k = c.gens.find((x) => x.g === 2).key; T.ok(!b.parted(c), 'not held');
     for (const [mid, m] of Object.entries(c.msgs)) if (m.kind === 'next' && m.g === k) delete c.msgs[mid]; b.touch(c); T.ok(!b.parted(c), 'nor when the "next" between has been lost'); g.end();
   },
   async 'both sides end with the same people, by different ways, and with the same number'() {

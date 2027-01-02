@@ -17,9 +17,11 @@ addEventListener('message', (e) => { if (e.data === 'which page') e.ports[0]?.po
 /** { id } in Binson, by hand: this file has no other with it. id: 16 bytes in base64url. */
 const rung = (id) => Uint8Array.from([0x40, 0x14, 2, 0x69, 0x64, 0x18, 16, ...atob(id.replace(/-/g, '+').replace(/_/g, '/')).split('').map((c) => c.charCodeAt(0)), 0x41]);
 
+/** A picture with nothing in it. An Android phone shows the app's own icon beside what we send, so ours stood there twice; and with none at all Chrome draws a letter in its place. */
+const NONE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgAQMAAADYVuV7AAAAA1BMVEUAAACnej3aAAAAAXRSTlMAQObYZgAAABJJREFUeNpjYBgFo2AUjILhCQAE4AAB+I3MKgAAAABJRU5ErkJggg==';
 /** The push is empty: nothing in it can be trusted or shown. An iPhone wants something shown each time, or it ends the subscription. */
 addEventListener('push', (e) => e.waitUntil((async () => {
-  await registration.showNotification(/Android|iPhone|iPad/.test(navigator.userAgent) ? '__SHORT__' : '__NAME__', { body: 'Something new', tag: 'new', renotify: true, icon: '/icon-192.png', badge: '/icon-96.png' });
+  await registration.showNotification(/Android|iPhone|iPad/.test(navigator.userAgent) ? '__SHORT__' : '__NAME__', { body: 'Something new', tag: 'new', renotify: true, icon: /Android/.test(navigator.userAgent) ? NONE : '/icon-192.png', badge: '/icon-96.png' });
   const i = await (await (await caches.open(KEPT)).match(INFO))?.json(); await Promise.allSettled((i?.rung || []).map(([s, id]) => fetch(s + '/v2/rung', { method: 'POST', headers: { 'content-type': 'application/x-binson' }, body: rung(id), credentials: 'omit', referrerPolicy: 'no-referrer' })));
 })()));
 addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil((async () => { const l = await clients.matchAll({ type: 'window', includeUncontrolled: true }), w = l.find((x) => new URL(x.url).pathname === '/chat.html') || l[0]; if (w) return w.focus(); return clients.openWindow('/chat.html'); })()); });
